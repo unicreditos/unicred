@@ -73,11 +73,14 @@ export async function diditApprovedForUser(userId: string) {
       expiresAt: kycVerification.expiresAt,
       reviewedAt: kycVerification.reviewedAt,
       updatedAt: kycVerification.updatedAt,
+      ocrData: kycVerification.ocrData,
     })
     .from(kycVerification)
     .where(eq(kycVerification.userId, userId))
     .limit(1)
-  if (kyc?.provider !== 'didit' || kyc.status !== 'approved') return false
+  if ((kyc?.provider !== 'didit' && kyc?.provider !== 'manual_review') || kyc.status !== 'approved') return false
+  const manualDecision = (kyc.ocrData as Record<string, unknown> | null)?.manualDecision as Record<string, unknown> | undefined
+  if (kyc.provider === 'manual_review' && (manualDecision?.approved !== true || !manualDecision.reviewerId)) return false
   // Vigencia: la verificación vence a los 12 meses (KYC_MAX_AGE_MONTHS) y exige reverificar.
   if (!isKycFresh({ expiresAt: kyc.expiresAt, reviewedAt: kyc.reviewedAt, updatedAt: kyc.updatedAt })) return false
   const [prof] = await db
@@ -86,6 +89,10 @@ export async function diditApprovedForUser(userId: string) {
     .where(eq(profile.userId, userId))
     .limit(1)
   if (prof?.kycStatus !== 'approved') return false
+  if (kyc.provider === 'manual_review') {
+    const checks = manualDecision?.checks as Record<string, unknown> | undefined
+    return checks?.front === true && checks.back === true && checks.face === true && checks.liveness === true
+  }
   // Key 6: un cliente solo cuenta como verificado con DNI frente, dorso y selfie + prueba de vida + sesion aprobadas.
   // Personal exento. Aprobados anteriores a Key 6 (sin registro key6) se toleran salvo KEY6_ENFORCE_EXISTING=yes.
   const k6 = await loadKey6ForUser(userId)

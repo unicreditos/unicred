@@ -136,7 +136,7 @@ export interface Client {
 export interface KycCase {
   id: string
   clientId: string
-  provider: 'didit'
+  provider: 'didit' | 'manual_review'
   status: KycStatus
   sessionId: string
   documentType: 'dni' | 'pasaporte'

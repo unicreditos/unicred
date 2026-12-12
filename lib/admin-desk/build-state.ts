@@ -512,6 +512,7 @@ async function buildFromDb(): Promise<AdminDeskState> {
             id: kycVerification.id,
             userId: kycVerification.userId,
             status: kycVerification.status,
+            provider: kycVerification.provider,
             providerReferenceId: kycVerification.providerReferenceId,
             createdAt: kycVerification.createdAt,
             updatedAt: kycVerification.updatedAt,
@@ -751,7 +752,7 @@ async function buildFromDb(): Promise<AdminDeskState> {
     return {
       id: k.id,
       clientId: k.userId,
-      provider: 'didit' as const,
+      provider: k.provider === 'manual_review' ? 'manual_review' as const : 'didit' as const,
       status,
       sessionId: k.providerReferenceId || k.id,
       documentType: 'dni' as const,

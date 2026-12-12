@@ -26,37 +26,39 @@ export default async function KycPage() {
     const open = k.status === 'pending' || k.status === 'in_review'
     const name = fullName(idx.get(k.clientId))
     const actions: RowAction[] = open
-      ? ([
-          {
-            kind: 'desk',
-            label: 'Verificar',
-            icon: 'check',
-            action: 'decideKyc',
-            payload: { kycId: k.id, status: 'verified' },
-            title: 'Verificar identidad',
-            sub: name,
-            summary: [
-              ['Prueba de vida', k.liveness === true ? 'Superada' : k.liveness === false ? 'Falló' : 'Sin evidencia'],
-              ['Documento', k.documentMatch === true ? 'Coincide' : k.documentMatch === false ? 'No coincide' : 'Sin evidencia'],
-            ],
-            warning: k.documentMatch === false ? 'El documento no coincide con los datos del cliente.' : undefined,
-            confirmLabel: 'Verificar identidad',
-            success: 'Identidad verificada.',
-            field: { name: 'notes', label: 'Nota (opcional)' },
-          },
-          {
-            kind: 'desk',
-            label: 'Rechazar',
-            action: 'decideKyc',
-            payload: { kycId: k.id, status: 'rejected' },
-            title: 'Rechazar identidad',
-            sub: name,
-            confirmLabel: 'Rechazar',
-            success: 'Identidad rechazada.',
-            field: { name: 'notes', label: 'Motivo', required: true },
-            danger: true,
-          },
-        ] satisfies DeskRowAction[])
+      ? k.provider === 'manual_review'
+        ? [{ kind: 'link', label: 'Revisar documentos', href: `/admin/originacion/documentacion/${encodeURIComponent(k.clientId)}` }]
+        : ([
+            {
+              kind: 'desk',
+              label: 'Verificar',
+              icon: 'check',
+              action: 'decideKyc',
+              payload: { kycId: k.id, status: 'verified' },
+              title: 'Verificar identidad',
+              sub: name,
+              summary: [
+                ['Prueba de vida', k.liveness === true ? 'Superada' : k.liveness === false ? 'Falló' : 'Sin evidencia'],
+                ['Documento', k.documentMatch === true ? 'Coincide' : k.documentMatch === false ? 'No coincide' : 'Sin evidencia'],
+              ],
+              warning: k.documentMatch === false ? 'El documento no coincide con los datos del cliente.' : undefined,
+              confirmLabel: 'Verificar identidad',
+              success: 'Identidad verificada.',
+              field: { name: 'notes', label: 'Nota (opcional)' },
+            },
+            {
+              kind: 'desk',
+              label: 'Rechazar',
+              action: 'decideKyc',
+              payload: { kycId: k.id, status: 'rejected' },
+              title: 'Rechazar identidad',
+              sub: name,
+              confirmLabel: 'Rechazar',
+              success: 'Identidad rechazada.',
+              field: { name: 'notes', label: 'Motivo', required: true },
+              danger: true,
+            },
+          ] satisfies DeskRowAction[])
       : []
 
     const rowActions: RowAction[] = [

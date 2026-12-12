@@ -35,8 +35,11 @@ import {
   notifyPaymentReceived,
   notifyPaymentRejected,
 } from '@/lib/notify-email'
-import { newId } from '@/lib/session'
+import { getSession, newId } from '@/lib/session'
+import { hasFreshSecondFactor } from '@/lib/admin-otp'
+import { requireSecondFactorForEvidence } from '@/lib/admin-otp-core'
 import { assertKey6 } from '@/lib/key6-store'
+import { listEvidence, readEvidenceVerified } from '@/lib/evidence'
 import { ocrMergeSql } from '@/lib/kyc-ocr-merge'
 import { key6Record, evaluateKey6 } from '@/lib/key6'
 import { computeFrenchAmortization } from '@/lib/finance'
@@ -237,26 +240,48 @@ export async function deskMutate(
       case 'decideKyc': {
         const kycId = String(payload.kycId || '')
         const status = payload.status === 'verified' ? 'approved' : 'rejected'
-        const notes = String(payload.notes || '')
+        const notes = String(payload.notes || '').trim().slice(0, 1000)
         if (!kycId) return fail('KYC requerido')
         const [acc] = await db.select().from(kycVerification).where(eq(kycVerification.id, kycId)).limit(1)
         if (!acc) return fail('KYC no encontrado')
-        // Key 6: un admin NO puede marcar verificado a un cliente sin DNI frente, dorso y selfie en archivo
-        // (con prueba de vida y sesion Didit aprobadas). Rechazar siempre se puede. Personal: exento.
-        if (status === 'approved') await assertKey6(acc.userId, 'admin_decideKyc', adminUserId)
+        const manual = acc.provider === 'manual_review'
+        const checks = payload.manualChecks && typeof payload.manualChecks === 'object' ? payload.manualChecks as Record<string, unknown> : {}
+        if (status === 'approved' && manual) {
+          const sessionId = (await getSession())?.session?.id ?? null
+          if (requireSecondFactorForEvidence() && !(await hasFreshSecondFactor(adminUserId, sessionId))) {
+            return fail('Verificá el segundo factor antes de aprobar documentos de identidad.')
+          }
+          const requiredChecks = ['front', 'back', 'face', 'liveness']
+          if (requiredChecks.some((key) => checks[key] !== true) || notes.trim().length < 8) {
+            return fail('Para aprobar, confirmá cada control y agregá una nota de revisión de al menos 8 caracteres.')
+          }
+          const evidence = await listEvidence(acc.userId)
+          for (const kind of ['dni_front', 'dni_back', 'selfie', 'video'] as const) {
+            const latest = evidence.find((item) => item.kind === kind && !item.supersededBy)
+            if (!latest || !await readEvidenceVerified(acc.userId, kind, latest.version).then((r) => r.ok)) {
+              return fail(`Falta evidencia íntegra y vigente: ${kind}.`)
+            }
+          }
+        } else if (status === 'approved') {
+          await assertKey6(acc.userId, 'admin_decideKyc', adminUserId)
+        }
         const now = new Date()
+        const manualDecision = manual && status === 'approved'
+          ? { manualDecision: { approved: true, reviewerId: adminUserId, reviewedAt: now.toISOString(), checks: { front: true, back: true, face: true, liveness: true }, note: notes.trim() } }
+          : null
         await db
           .update(kycVerification)
           .set({
-            ...(status === 'approved'
+            ...(status === 'approved' && !manual
               ? { ocrData: ocrMergeSql({ key6: key6Record(evaluateKey6({ hasFront: true, hasBack: true, hasSelfie: true, livenessPassed: true, sessionApproved: true }), 'admin_decideKyc', now) }) }
               : {}),
+            ...(manualDecision ? { ocrData: ocrMergeSql(manualDecision), cuilVerified: true } : {}),
             status,
             rejectionReason: status === 'rejected' ? notes || 'Rechazado' : null,
             reviewedBy: adminUserId,
             reviewedAt: now,
             updatedAt: now,
-            verificationLevel: status === 'approved' ? 'biometric' : acc.verificationLevel,
+            verificationLevel: status === 'approved' ? (manual ? 'manual_review' : 'biometric') : acc.verificationLevel,
           })
           .where(eq(kycVerification.id, kycId))
         await db.update(profile).set({ kycStatus: status, updatedAt: now }).where(eq(profile.userId, acc.userId))
@@ -267,6 +292,9 @@ export async function deskMutate(
           entityId: kycId,
           targetUserId: acc.userId,
           summary: notes || status,
+          changes: manual
+            ? { method: 'manual_document_review', reviewerChecks: status === 'approved' ? { front: true, back: true, face: true, liveness: true } : null }
+            : { method: 'didit' },
         })
         return ok()
       }
