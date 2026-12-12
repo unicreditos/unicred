@@ -15,6 +15,7 @@ import {
 export async function runRegistrationPreflight(input: {
   cuil: string
   declaredName: string
+  manualFallback?: boolean
 }): Promise<PreflightDecision & { persona: ArcaPersona | null; attempts: { bcra: number; arca: number } }> {
   const bcraRequired = bcraPreflightEnabled()
   const arcaRequired = arcaRequiredForClients()
@@ -35,8 +36,8 @@ export async function runRegistrationPreflight(input: {
     arca: {
       configured,
       found: !!persona,
-      // Si ARCA no respondio tras los reintentos es una caida, no un "no figura".
-      error: !arcaRes.ok || (arcaRequired && configured && !persona) ? 'sin_respuesta' : undefined,
+      // Una respuesta vacía no equivale a caída: solo un error agotado habilita revisión manual.
+      error: !arcaRes.ok ? 'sin_respuesta' : undefined,
       name: persona?.name ?? null,
       taxStatus: persona?.taxStatus ?? null,
     },

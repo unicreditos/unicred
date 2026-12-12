@@ -36,6 +36,16 @@ describe('Alta: BCRA y ARCA antes de crear la cuenta', () => {
     assert.equal(decidePreflight({ ...base, arca: { ...base.arca, configured: false } }).allow, false)
     assert.equal(decidePreflight({ ...base, arca: { ...base.arca, found: false } }).allow, false)
     assert.equal(decidePreflight({ ...base, arca: { ...base.arca, taxStatus: 'INACTIVO' } }).allow, false)
+    const fallback = decidePreflight({
+      ...base,
+      bcra: { ok: false },
+      arca: { configured: false, found: false },
+      manualFallback: true,
+    })
+    assert.equal(fallback.allow, true)
+    assert.equal(fallback.manualReview?.reason, 'provider_unavailable')
+    assert.equal(decidePreflight({ ...base, arca: { ...base.arca, found: false }, manualFallback: true }).allow, false)
+    assert.equal(decidePreflight({ ...base, arca: { ...base.arca, taxStatus: 'INACTIVO' }, manualFallback: true }).allow, false)
     const mm = decidePreflight({ ...base, declaredName: 'Ana Lopez' })
     assert.equal(mm.allow, true)
     assert.equal(mm.manualReview?.reason, 'arca_name_mismatch')

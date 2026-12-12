@@ -71,6 +71,8 @@ export function RegisterWizard({
   const [step, setStep] = useState<Step>('id')
   const [identifier, setIdentifier] = useState('')
   const [lookupLoading, setLookupLoading] = useState(false)
+  const [manualEntryOpen, setManualEntryOpen] = useState(false)
+  const [manualFallback, setManualFallback] = useState(false)
   const [identity, setIdentity] = useState<IdentityMatch | null>(null)
   const [alternatives, setAlternatives] = useState<IdentityMatch[]>([])
   const [alreadyRegistered, setAlreadyRegistered] = useState(false)
@@ -100,6 +102,7 @@ export function RegisterWizard({
     dashboardUrl: string
     warning: string | null
     diditConfigured?: boolean
+    manualReview?: boolean
   } | null>(null)
 
   const idx = STEPS.indexOf(step)
@@ -150,6 +153,39 @@ export function RegisterWizard({
     setIdentity(res.match)
     setAlternatives(res.alternatives)
     applyMatch(res.match)
+    go('confirm')
+  }
+
+  function continueWithManualIdentity() {
+    const cleanDni = identifier.replace(/\D/g, '')
+    const cleanCuil = cuil.replace(/\D/g, '')
+    if (!/^\d{7,8}$/.test(cleanDni) || !/^\d{11}$/.test(cleanCuil) || name.trim().length < 5) {
+      setError('Ingresá un DNI de 7 u 8 dígitos, un CUIL de 11 dígitos y tu nombre completo.')
+      return
+    }
+    const manualIdentity: IdentityMatch = {
+      cuil: cleanCuil,
+      dni: cleanDni,
+      name: name.trim(),
+      personType: 'DESCONOCIDA',
+      address: '',
+      city: '',
+      province: '',
+      department: '',
+      postalCode: '',
+      taxStatus: '',
+      taxCondition: '',
+      taxConditionLabel: '',
+      monotributoCategory: '',
+      arcaErrors: [],
+      sources: [],
+    }
+    setIdentity(manualIdentity)
+    setDni(cleanDni)
+    setManualFallback(true)
+    setConfirmedIdentity(false)
+    setManualEntryOpen(false)
+    setError(null)
     go('confirm')
   }
 
@@ -210,7 +246,7 @@ export function RegisterWizard({
       setError('Autorizá la consulta a la Central de Deudores del BCRA para continuar.')
       return
     }
-    if (diditStatus !== 'Approved') {
+    if (diditStatus !== 'Approved' && !manualFallback) {
       setError(diditPendingMessage(diditStatus))
       return
     }
@@ -252,6 +288,7 @@ export function RegisterWizard({
         confirmedIdentity,
         acceptedTerms,
         acceptedBcraConsent,
+        manualFallback,
         identity,
       })
       if (!done.ok) {
@@ -259,12 +296,13 @@ export function RegisterWizard({
         return
       }
       setResult({
-        score: done.score?.score ?? null,
+        manualReview: manualFallback,
+        score: manualFallback ? null : done.score?.score ?? null,
         band: done.score?.band,
         reasons: done.score?.reasons,
         reportId: done.reportId,
-        dashboardUrl: intent && hasLoanIntent(intent) ? solicitarHref(intent) : done.dashboardUrl,
-        warning: done.warning,
+        dashboardUrl: manualFallback ? '/dashboard' : intent && hasLoanIntent(intent) ? solicitarHref(intent) : done.dashboardUrl,
+        warning: manualFallback ? null : done.warning,
         diditConfigured: done.diditConfigured,
       })
       go('resultado')
@@ -292,7 +330,7 @@ export function RegisterWizard({
   return (
     <AuthFloatLayout
       size="wide"
-      headline={step === 'resultado' ? 'Tu cuenta está lista' : 'Abrí tu cuenta'}
+      headline={step === 'resultado' ? (result?.manualReview ? 'Tu alta está en revisión' : 'Tu cuenta está lista') : 'Abrí tu cuenta'}
       lede={
         step === 'resultado'
           ? undefined
@@ -359,6 +397,29 @@ export function RegisterWizard({
               </Link>
             </p>
           )}
+          {!alreadyRegistered && error && !lookupLoading ? (
+            <div className="space-y-3 rounded-2xl border border-brand-navy-200 bg-white p-4">
+              <p className="text-sm leading-relaxed text-brand-navy-700">
+                Si el padrón no responde, podés enviar tus datos para revisión humana. No se aprueba identidad ni crédito automáticamente.
+              </p>
+              <Button type="button" variant="outline" onClick={() => { setManualEntryOpen(true); setError(null) }}>
+                Cargar datos manualmente
+              </Button>
+              {manualEntryOpen ? (
+                <div className="space-y-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="manual-name">Nombre completo como figura en el DNI</Label>
+                    <Input id="manual-name" value={name} onChange={(e) => setName(e.target.value)} className={fieldClass} autoComplete="name" />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="manual-cuil">CUIL</Label>
+                    <Input id="manual-cuil" inputMode="numeric" value={cuil} onChange={(e) => setCuil(e.target.value)} className={cn(fieldClass, 'font-mono')} placeholder="20-12345678-9" />
+                  </div>
+                  <Button type="button" onClick={continueWithManualIdentity}>Continuar a revisión manual</Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <NavRow
             backHref="/"
             nextLabel={lookupLoading ? 'Consultando…' : 'Validar'}
@@ -430,6 +491,7 @@ export function RegisterWizard({
           {dni.replace(/\D/g, '').length < 7 ? (
             <Alert text="El número no alcanza para un DNI de 7 u 8 dígitos. Volvé e ingresá el DNI, no un CUIL recortado." />
           ) : null}
+          {!confirmedIdentity ? <p className="text-sm text-brand-navy-600">Para seguir, marcá “Confirmo que estos datos me corresponden”. Aceptar términos es un paso distinto.</p> : null}
           {error && <Alert text={error} />}
           <NavRow
             onBack={() => go('id')}
@@ -627,11 +689,23 @@ export function RegisterWizard({
               ) : null}
             </div>
           )}
+          {!manualFallback ? (
+            <div className="space-y-3 rounded-2xl border border-brand-navy-200 bg-white p-4">
+              <p className="text-sm leading-relaxed text-brand-navy-700">
+                ¿Didit no está disponible o no podés completar la prueba? Podés enviar el alta a revisión humana. La identidad y el acceso a crédito seguirán pendientes hasta que se revisen.
+              </p>
+              <Button type="button" variant="outline" onClick={() => { setManualFallback(true); setError(null) }}>
+                Solicitar revisión manual
+              </Button>
+            </div>
+          ) : (
+            <Alert text="Tu alta quedará pendiente de revisión humana. No se habilitan créditos hasta que el equipo verifique tu identidad." />
+          )}
           {error && <Alert text={error} />}
           <NavRow
             onBack={() => go('clave')}
-            nextLabel={saving ? 'Creando cuenta…' : 'Crear cuenta e ingresar'}
-            nextDisabled={!diditConfigured || diditStatus !== 'Approved' || saving}
+            nextLabel={saving ? 'Enviando solicitud…' : manualFallback ? 'Enviar a revisión manual' : 'Crear cuenta e ingresar'}
+            nextDisabled={(!manualFallback && (!diditConfigured || diditStatus !== 'Approved')) || saving}
             onNext={() => void handleCreate()}
             nextIcon={saving ? <Loader2 className="animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
           />
@@ -641,8 +715,9 @@ export function RegisterWizard({
       {step === 'resultado' && result && (
         <section className="space-y-6">
           <p className="text-base leading-relaxed text-brand-navy-600">
-            Entrá a tu panel para pedir tu crédito. Tus datos verificados no se editan solos: para cambiarlos, escribí a
-            soporte.
+            {result.manualReview
+              ? 'Recibimos tus datos para revisión humana. Tu identidad y cualquier solicitud de crédito permanecerán pendientes hasta que el equipo complete la verificación.'
+              : 'Entrá a tu panel para pedir tu crédito. Tus datos verificados no se editan solos: para cambiarlos, escribí a soporte.'}
           </p>
           {result.score != null ? (
             <div className="rounded-3xl bg-ink p-6 text-white">
@@ -662,7 +737,7 @@ export function RegisterWizard({
               router.refresh()
             }}
           >
-            Ir a mi panel
+            {result.manualReview ? 'Ver estado de mi alta' : 'Ir a mi panel'}
           </Button>
         </section>
       )}

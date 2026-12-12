@@ -7,7 +7,7 @@ import { pageMetadata } from '@/lib/seo'
 export const metadata: Metadata = pageMetadata({
   title: 'Crear cuenta',
   description:
-    'Registrate con tu DNI o CUIL, confirmá tu identidad, cargá email y celular, creá tu contraseña y verificá con Didit.',
+    'Registrate con tu DNI o CUIL, confirmá tus datos y verificá con Didit o enviá el alta a revisión manual si el proveedor no está disponible.',
   path: '/sign-up',
 })
 
