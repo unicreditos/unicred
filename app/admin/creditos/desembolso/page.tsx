@@ -15,7 +15,7 @@ export default async function DesembolsoPage() {
 
   const idx = clientIndex(state)
   const rows: GridRow[] = state.disbursements
-    .filter((d) => d.status !== 'completed')
+    .filter((d) => d.status !== 'completed' && d.status !== 'cancelled')
     .map((d) => {
       const name = fullName(idx.get(d.clientId))
       const failed = d.status === 'failed'

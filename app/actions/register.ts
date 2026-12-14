@@ -109,6 +109,7 @@ export type CompleteRegistrationInput = {
   confirmedIdentity: boolean
   acceptedTerms: boolean
   acceptedBcraConsent: boolean
+  manualFallback?: boolean
   identity?: IdentityMatch | null
 }
 
@@ -178,18 +179,22 @@ export async function completeRegistration(input: CompleteRegistrationInput) {
     }
   }
 
-  if (!isDiditConfigured()) {
+  const manualFallback = input.manualFallback === true && input.accountType === 'persona'
+  if (manualFallback && (input.name.trim().length < 5 || !input.acceptedTerms)) {
+    return { ok: false as const, error: 'Completá tus datos y aceptá las condiciones para enviar la solicitud a revisión manual.' }
+  }
+  if (!manualFallback && !isDiditConfigured()) {
     return {
       ok: false as const,
-      error: 'La verificación de identidad con Didit no está disponible. Intentá de nuevo en unos minutos.',
+      error: 'La verificación de identidad con Didit no está disponible. Elegí revisión manual para dejar tu solicitud pendiente, o reintentá más tarde.',
     }
   }
   const jar = await cookies()
   const diditSessionId = jar.get(DIDIT_SESSION_COOKIE)?.value
-  if (!diditSessionId) {
+  if (!manualFallback && !diditSessionId) {
     return {
       ok: false as const,
-      error: 'Tenés que verificar tu identidad con Didit antes de crear la cuenta. No se aceptan documentos cargados a mano.',
+      error: 'Verificá tu identidad con Didit o elegí revisión manual. La revisión manual no habilita créditos hasta que un operador confirme tu identidad.',
     }
   }
 
@@ -200,27 +205,29 @@ export async function completeRegistration(input: CompleteRegistrationInput) {
   if (isStaffRole(currentProfile?.role)) {
     return { ok: false as const, error: 'Las cuentas de administraci\u00f3n y operadores las crea el administrador desde el panel. No se registran ac\u00e1.' }
   }
-  let key6Input = key6InputFromDecision(null)
-  try {
-    key6Input = key6InputFromDecision(await getDiditDecision(diditSessionId))
-  } catch {
-    return {
-      ok: false as const,
-      error: 'No pudimos confirmar tu verificaci\u00f3n de identidad (Key 6). No se abre la cuenta. Intent\u00e1 de nuevo en unos minutos.',
+  if (!manualFallback) {
+    let key6Input = key6InputFromDecision(null)
+    try {
+      key6Input = key6InputFromDecision(await getDiditDecision(diditSessionId!))
+    } catch {
+      return {
+        ok: false as const,
+        error: 'No pudimos confirmar tu verificación de identidad (Key 6). Reintentá o elegí revisión manual; esa vía no habilita créditos hasta la aprobación del equipo.',
+      }
     }
-  }
-  const key6 = key6Gate(signupRole, key6Input)
-  if (!key6.allow) {
-    await recordKey6Block({ userId: session.user.id, where: 'register', evaluation: key6.evaluation, actorUserId: session.user.id })
-    return {
-      ok: false as const,
-      error: key6.message,
-      key6: { state: key6.evaluation.state, missing: key6.evaluation.missing },
+    const key6 = key6Gate(signupRole, key6Input)
+    if (!key6.allow) {
+      await recordKey6Block({ userId: session.user.id, where: 'register', evaluation: key6.evaluation, actorUserId: session.user.id })
+      return {
+        ok: false as const,
+        error: key6.message,
+        key6: { state: key6.evaluation.state, missing: key6.evaluation.missing },
+      }
     }
   }
 
-  // BCRA y ARCA se consultan ANTES de escribir nada (3 reintentos con espera creciente en cada una).
-  const preflight = await runRegistrationPreflight({ cuil, declaredName: input.name })
+  // BCRA y ARCA se consultan ANTES de escribir nada. La contingencia no aprueba datos: los deja en revisión.
+  const preflight = await runRegistrationPreflight({ cuil, declaredName: input.name, manualFallback })
   if (!preflight.allow) {
     return { ok: false as const, error: preflight.blockers[0] }
   }
@@ -280,14 +287,15 @@ export async function completeRegistration(input: CompleteRegistrationInput) {
       ? { arcaPadron: snapshotFromPersona(preflight.persona), arcaLookedUpAt: now.toISOString() }
       : {}),
     ...(preflight.manualReview ? { manualReview: { ...preflight.manualReview, flaggedAt: now.toISOString() } } : {}),
+    ...(manualFallback ? { manualFallback: { reason: 'user_selected_manual_review', submittedAt: now.toISOString(), state: 'awaiting_human_review' } } : {}),
   }
   const kycValues = {
     dniNumber: dni,
-    cuilVerified: true,
+    cuilVerified: !manualFallback,
     status: 'pending' as const,
-    verificationLevel: 'biometric' as const,
-    provider: 'didit',
-    providerReferenceId: diditSessionId,
+    verificationLevel: manualFallback ? 'none' : 'biometric',
+    provider: manualFallback ? 'manual_review' : 'didit',
+    providerReferenceId: diditSessionId ?? null,
     ocrData: { ...prevOcr, ...ocrPatch },
     updatedAt: now,
   }
@@ -365,7 +373,7 @@ export async function completeRegistration(input: CompleteRegistrationInput) {
     }
   }
 
-  if (preflight.manualReview) {
+  if (preflight.manualReview || manualFallback) {
     await recordAudit({
       actorUserId: userId,
       action: 'KYC_MANUAL_REVIEW_FLAGGED',
@@ -373,26 +381,28 @@ export async function completeRegistration(input: CompleteRegistrationInput) {
       entityId: existingKyc?.id ?? null,
       targetUserId: userId,
       severity: 'warning',
-      summary: 'El nombre declarado no coincide con el padrón ARCA: queda en revisión manual',
-      changes: { arca: preflight.manualReview.arcaName, declarado: preflight.manualReview.declaredName },
+      summary: manualFallback ? 'Alta manual pendiente de verificación humana; no habilita crédito' : 'La identidad requiere revisión humana',
+      changes: { reason: manualFallback ? 'manual_fallback' : preflight.manualReview?.reason, arca: preflight.manualReview?.arcaName, declared: preflight.manualReview?.declaredName },
     }).catch(() => undefined)
   }
 
-  await attachDiditSessionToUser(diditSessionId, userId)
-  try {
-    const decision = await getDiditDecision(diditSessionId)
-    const status = String(decision.status ?? '')
-    if (status) {
-      await applyDiditDecision({
-        sessionId: diditSessionId,
-        vendorData: typeof decision.vendor_data === 'string' ? decision.vendor_data : userId,
-        status,
-        decision,
-        userId,
-      })
+  if (!manualFallback && diditSessionId) {
+    await attachDiditSessionToUser(diditSessionId, userId)
+    try {
+      const decision = await getDiditDecision(diditSessionId)
+      const status = String(decision.status ?? '')
+      if (status) {
+        await applyDiditDecision({
+          sessionId: diditSessionId,
+          vendorData: typeof decision.vendor_data === 'string' ? decision.vendor_data : userId,
+          status,
+          decision,
+          userId,
+        })
+      }
+    } catch (err) {
+      console.warn('[register] no se pudo sincronizar Didit:', (err as Error).message)
     }
-  } catch (err) {
-    console.warn('[register] no se pudo sincronizar Didit:', (err as Error).message)
   }
 
   const [bcra, merchantBcra] = await Promise.all([

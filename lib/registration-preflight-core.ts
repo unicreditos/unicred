@@ -73,20 +73,24 @@ export type PreflightInput = {
 export type PreflightDecision = {
   allow: boolean
   blockers: string[]
-  manualReview: null | { reason: 'arca_name_mismatch'; arcaName: string; declaredName: string }
+  manualReview: null | { reason: 'arca_name_mismatch' | 'provider_unavailable'; arcaName?: string; declaredName?: string }
 }
 
-export function decidePreflight(i: PreflightInput): PreflightDecision {
+export function decidePreflight(i: PreflightInput & { manualFallback?: boolean }): PreflightDecision {
   const blockers: string[] = []
-  if (i.bcraRequired && !i.bcra.ok) {
-    blockers.push('No pudimos consultar la Central de Deudores del BCRA. No se crea la cuenta sin esa consulta; reintent\u00e1 en unos minutos.')
-  }
   let manualReview: PreflightDecision['manualReview'] = null
+  if (i.bcraRequired && !i.bcra.ok) {
+    if (i.manualFallback) manualReview = { reason: 'provider_unavailable' }
+    else blockers.push('No pudimos consultar la Central de Deudores del BCRA. No se crea la cuenta sin esa consulta; reintentá en unos minutos.')
+  }
   if (i.arcaRequired) {
-    if (!i.arca.configured) {
-      blockers.push('El padr\u00f3n ARCA no est\u00e1 disponible. No se crea la cuenta sin constancia oficial.')
+    if (!i.arca.configured || (i.arca.error && !i.arca.found)) {
+      if (i.manualFallback) manualReview = { reason: 'provider_unavailable' }
+      else blockers.push(!i.arca.configured
+        ? 'El padrón ARCA no está disponible. No se crea la cuenta sin constancia oficial.'
+        : 'No pudimos consultar el padrón ARCA. Reintentá en unos minutos.')
     } else if (!i.arca.found) {
-      blockers.push(i.arca.error ? 'No pudimos consultar el padr\u00f3n ARCA. Reintent\u00e1 en unos minutos.' : 'El CUIT/CUIL no figura en el padr\u00f3n ARCA.')
+      blockers.push('El CUIT/CUIL no figura en el padrón ARCA.')
     } else {
       if (i.arca.taxStatus && /^(INACTIV|BAJA)/i.test(i.arca.taxStatus.trim())) {
         blockers.push('La clave fiscal figura inactiva en ARCA.')

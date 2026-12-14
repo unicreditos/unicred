@@ -29,6 +29,7 @@ export type DisbursementStatus =
   | 'processing'
   | 'completed'
   | 'failed'
+  | 'cancelled'
 
 export type CollectionBucket = 'al_dia' | '1_30' | '31_60' | '61_90' | '90_plus'
 
@@ -136,7 +137,7 @@ export interface Client {
 export interface KycCase {
   id: string
   clientId: string
-  provider: 'didit'
+  provider: 'didit' | 'manual_review'
   status: KycStatus
   sessionId: string
   documentType: 'dni' | 'pasaporte'

@@ -5,6 +5,7 @@ import { hasPermission, type PermissionKey } from '@/lib/rbac'
 import { db } from '@/lib/db'
 import {
   bankAccount,
+  disbursement,
   installment,
   kycVerification,
   loan,
@@ -17,7 +18,7 @@ import {
 } from '@/lib/db/schema'
 import { ensureLoanContract, notifyContractReady, requireAcceptedContract } from '@/lib/legal/expediente'
 import { notifyLoanRejected } from '@/lib/notify-email'
-import { activateLoanAfterDisbursement, ensureInstallmentPlan, ensurePendingDisbursement } from '@/lib/loan-schedule'
+import { ensureInstallmentPlan, ensurePendingDisbursement } from '@/lib/loan-schedule'
 import { assertCanApproveLoan } from '@/lib/loan-approval-gate'
 import { assertAdminTransition } from '@/lib/loan-state'
 import { getInbox } from '@/lib/notifications'
@@ -1344,14 +1345,10 @@ export async function mobileAdminRejectLoan(_adminId: string, id: string, reason
 export async function mobileAdminDisburseLoan(adminId: string, id: string) {
   const [existing] = await db.select().from(loan).where(eq(loan.id, id)).limit(1)
   if (!existing) throw new Error('Préstamo no encontrado')
-  if (existing.status !== 'approved' && existing.status !== 'active') {
-    throw new Error('Solo se desembolsan créditos aprobados')
+  if (existing.status !== 'approved') {
+    throw new Error('Solo se pueden generar órdenes para créditos aprobados y aún no desembolsados.')
   }
-  // El desembolso solo activa el crédito si el cliente ya firmó el contrato
-  // (mismo requisito que Tesorería en el panel web).
   await requireAcceptedContract(id)
-  // Sin CBU/CVU de destino no hay adónde acreditar: mismo gate que
-  // markDisbursementAsCredited en el panel web (app/actions/banking.ts).
   const [destination] = await db
     .select({ id: bankAccount.id })
     .from(bankAccount)
@@ -1361,28 +1358,37 @@ export async function mobileAdminDisburseLoan(adminId: string, id: string) {
     throw new Error('El titular no tiene CBU/CVU de desembolso cargado.')
   }
   const now = new Date()
-  await db.transaction(async (tx) => {
+  const disbursementId = await db.transaction(async (tx) => {
+    const [existingDisbursement] = await tx
+      .select({ id: disbursement.id, status: disbursement.status })
+      .from(disbursement)
+      .where(eq(disbursement.loanId, id))
+      .limit(1)
+
+    if (existingDisbursement) {
+      if (existingDisbursement.status === 'pending' || existingDisbursement.status === 'queued') {
+        return existingDisbursement.id
+      }
+      throw new Error('Ya existe un desembolso que no está pendiente. Revisá su estado en Tesorería.')
+    }
+
     await ensureLoanContract(
       tx,
       { id, userId: existing.userId, type: existing.type, status: existing.status },
       { generatedBy: adminId, now },
     )
-    await ensurePendingDisbursement(tx, {
+    return ensurePendingDisbursement(tx, {
       loanId: id,
       userId: existing.userId,
       amount: Number(existing.principal),
       now,
     })
-    await activateLoanAfterDisbursement(tx, {
-      loanId: id,
-      userId: existing.userId,
-      principal: Number(existing.principal),
-      term: existing.term,
-      monthlyRate: Number(existing.monthlyRate),
-      now,
-    })
   })
-  return { success: true, message: 'Desembolso registrado' }
+  return {
+    success: true,
+    disbursementId,
+    message: 'Orden registrada; el crédito se activa cuando Tesorería confirme la acreditación.',
+  }
 }
 
 export async function mobileAdminCustomers(search?: string, page = 1, limit = 50) {
