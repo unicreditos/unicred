@@ -19,12 +19,13 @@ import { requireAcceptedContract } from '@/lib/legal/expediente'
 import { activateLoanAfterDisbursement } from '@/lib/loan-schedule'
 import { revalidateOps } from '@/lib/revalidate'
 import { notifyDisbursementCredited } from '@/lib/notify-email'
-import { and, eq, desc, ne } from 'drizzle-orm'
+import { and, eq, desc, inArray, ne } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
 import { isValidBankAlias, normalizeBankAlias } from '@/lib/finance'
 import { persistBankLookup, toExtractedProfile } from '@/lib/bank-lookup'
 import { validateBankAccountAuto } from '@/lib/argenapi'
 import { parseWalletDestination } from '@/lib/payments/cvu'
+import { DISBURSEMENT_CREDITABLE_STATES, canTransitionDisbursement } from '@/lib/disbursement-state'
 
 type AccountType = 'cbu' | 'cvu' | 'alias' | 'cci'
 
@@ -479,7 +480,9 @@ export async function markDisbursementAsCredited(
     .where(eq(disbursement.id, disbursementId))
     .limit(1)
   if (!d) throw new Error('Desembolso no encontrado')
-  if (d.status === 'credited' || d.status === 'completed') throw new Error('Desembolso ya acreditado')
+  if (!canTransitionDisbursement(d.status, 'credited')) {
+    throw new Error('El estado actual del desembolso no permite acreditarlo.')
+  }
 
   const now = new Date()
   // Determinístico: si el admin hace doble clic, el segundo intento choca contra
@@ -561,10 +564,10 @@ export async function markDisbursementAsCredited(
         processedBy: adminUserId,
         updatedAt: now,
       })
-      .where(and(eq(disbursement.id, disbursementId), ne(disbursement.status, 'credited')))
+      .where(and(eq(disbursement.id, disbursementId), inArray(disbursement.status, DISBURSEMENT_CREDITABLE_STATES)))
       .returning({ id: disbursement.id })
 
-    if (acquired.length === 0) throw new Error('Desembolso ya acreditado')
+    if (acquired.length === 0) throw new Error('El estado del desembolso cambió; actualizá Tesorería e intentá de nuevo.')
 
     if (loan) {
       await activateLoanAfterDisbursement(tx, {

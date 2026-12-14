@@ -192,6 +192,8 @@ function mapDisbursementStatus(raw: string | null | undefined): DisbursementStat
     case 'credited':
     case 'completed':
       return 'completed'
+    case 'cancelled':
+      return 'cancelled'
     case 'failed':
       return 'failed'
     case 'processing':

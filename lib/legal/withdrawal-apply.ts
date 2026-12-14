@@ -3,7 +3,8 @@ import { db } from '@/lib/db'
 import { disbursement, installment, loan, loanContract } from '@/lib/db/schema'
 import { revalidateCustomer, revalidateOps } from '@/lib/revalidate'
 import { canWithdrawAcceptance, withdrawalDeadline, WITHDRAWAL_DAYS } from '@/lib/legal/withdrawal'
-import { and, eq, ne } from 'drizzle-orm'
+import { and, eq, inArray, ne } from 'drizzle-orm'
+import { DISBURSEMENT_CANCELLABLE_STATES } from '@/lib/disbursement-state'
 
 /**
  * Mutación real del arrepentimiento. No es un Server Action: vive fuera de un
@@ -67,7 +68,7 @@ export async function applyLoanWithdrawal(loanId: string, userId: string) {
   await db
     .update(disbursement)
     .set({ status: 'cancelled', failureReason: 'Arrepentimiento Ley 24.240', updatedAt: now })
-    .where(and(eq(disbursement.loanId, loanId), ne(disbursement.status, 'credited')))
+    .where(and(eq(disbursement.loanId, loanId), inArray(disbursement.status, DISBURSEMENT_CANCELLABLE_STATES)))
 
   await recordAudit({
     actorUserId: userId,

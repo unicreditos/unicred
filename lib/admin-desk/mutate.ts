@@ -1,5 +1,5 @@
 import { arCompactDate } from '@/lib/date-ar'
-import { and, desc, eq, ne, or } from 'drizzle-orm'
+import { and, desc, eq, inArray, or } from 'drizzle-orm'
 import { recordAudit } from '@/lib/audit'
 import { db } from '@/lib/db'
 import {
@@ -54,6 +54,13 @@ import {
   validateLoanEdit,
 } from '@/lib/loan-admin-rules'
 import { diffFields } from '@/lib/audit'
+import {
+  DISBURSEMENT_CREDITABLE_STATES,
+  DISBURSEMENT_FAILABLE_STATES,
+  DISBURSEMENT_RETRYABLE_STATES,
+  DISBURSEMENT_REOPENABLE_STATES,
+  canTransitionDisbursement,
+} from '@/lib/disbursement-state'
 
 export type DeskMutateAction =
   | 'approveApplication'
@@ -224,7 +231,7 @@ export async function deskMutate(
         await db
           .update(disbursement)
           .set({ status: 'failed', failureReason: reason, updatedAt: now })
-          .where(and(eq(disbursement.loanId, id), ne(disbursement.status, 'credited')))
+          .where(and(eq(disbursement.loanId, id), inArray(disbursement.status, DISBURSEMENT_FAILABLE_STATES)))
         await recordAudit({
           actorUserId: adminUserId,
           action: 'LOAN_CANCELLED',
@@ -305,7 +312,9 @@ export async function deskMutate(
         if (!disbursementId) return fail('Desembolso requerido')
         const [d] = await db.select().from(disbursement).where(eq(disbursement.id, disbursementId)).limit(1)
         if (!d) return fail('Desembolso no encontrado')
-        if (d.status === 'credited' || d.status === 'completed') return fail('Ya acreditado')
+        if (!canTransitionDisbursement(d.status, 'credited')) {
+          return fail('El estado actual del desembolso no permite acreditarlo. Reencolá los fallidos desde Tesorería.')
+        }
         const [loanRow] = await db.select().from(loan).where(eq(loan.id, d.loanId)).limit(1)
         if (!loanRow) return fail('Crédito no encontrado')
         if (loanRow.status !== 'approved' && loanRow.status !== 'active') {
@@ -355,9 +364,9 @@ export async function deskMutate(
               processedBy: adminUserId,
               updatedAt: now,
             })
-            .where(and(eq(disbursement.id, disbursementId), ne(disbursement.status, 'credited')))
+            .where(and(eq(disbursement.id, disbursementId), inArray(disbursement.status, DISBURSEMENT_CREDITABLE_STATES)))
             .returning({ id: disbursement.id })
-          if (!acquired.length) throw new Error('Desembolso ya acreditado')
+          if (!acquired.length) throw new Error('El estado del desembolso cambió; actualizá Tesorería e intentá de nuevo.')
           await activateLoanAfterDisbursement(tx, {
             loanId: loanRow.id,
             userId: d.userId,
@@ -383,10 +392,12 @@ export async function deskMutate(
         const disbursementId = String(payload.disbursementId || '')
         const reason = String(payload.reason || 'Fallido')
         if (!disbursementId) return fail('Desembolso requerido')
-        await db
+        const [failed] = await db
           .update(disbursement)
           .set({ status: 'failed', failureReason: reason, processedBy: adminUserId, updatedAt: new Date() })
-          .where(eq(disbursement.id, disbursementId))
+          .where(and(eq(disbursement.id, disbursementId), inArray(disbursement.status, DISBURSEMENT_FAILABLE_STATES)))
+          .returning({ id: disbursement.id })
+        if (!failed) return fail('Solo se pueden marcar fallidos desembolsos pendientes o en proceso.')
         await recordAudit({
           actorUserId: adminUserId,
           action: 'DISBURSEMENT_FAILED',
@@ -400,12 +411,46 @@ export async function deskMutate(
       case 'retryDisbursement': {
         const disbursementId = String(payload.disbursementId || '')
         if (!disbursementId) return fail('Desembolso requerido')
-        const [d] = await db.select().from(disbursement).where(eq(disbursement.id, disbursementId)).limit(1)
-        if (!d || d.status !== 'failed') return fail('Solo se reencolan fallidos')
-        await db
-          .update(disbursement)
-          .set({ status: 'pending', failureReason: null, referenceNumber: null, updatedAt: new Date() })
-          .where(eq(disbursement.id, disbursementId))
+        const result = await db.transaction(async (tx) => {
+          const [target] = await tx
+            .select({ loanId: disbursement.loanId })
+            .from(disbursement)
+            .where(eq(disbursement.id, disbursementId))
+            .limit(1)
+          if (!target) return { ok: false as const, error: 'Desembolso no encontrado.' }
+
+          const [loanRow] = await tx
+            .select({ status: loan.status })
+            .from(loan)
+            .where(eq(loan.id, target.loanId))
+            .for('update')
+            .limit(1)
+          if (!loanRow || loanRow.status !== 'approved') {
+            return { ok: false as const, error: 'Solo se reencolan desembolsos de créditos aprobados.' }
+          }
+
+          const [contract] = await tx
+            .select({ status: loanContract.status })
+            .from(loanContract)
+            .where(eq(loanContract.loanId, target.loanId))
+            .limit(1)
+          if (contract?.status !== 'accepted') {
+            return { ok: false as const, error: 'El cliente debe aceptar el contrato antes de reencolar el desembolso.' }
+          }
+
+          const [requeued] = await tx
+            .update(disbursement)
+            .set({ status: 'pending', failureReason: null, referenceNumber: null, updatedAt: new Date() })
+            .where(and(
+              eq(disbursement.id, disbursementId),
+              eq(disbursement.loanId, target.loanId),
+              inArray(disbursement.status, DISBURSEMENT_RETRYABLE_STATES),
+            ))
+            .returning({ id: disbursement.id })
+          if (!requeued) return { ok: false as const, error: 'Solo se reencolan desembolsos fallidos.' }
+          return { ok: true as const }
+        })
+        if (!result.ok) return fail(result.error)
         await recordAudit({
           actorUserId: adminUserId,
           action: 'DISBURSEMENT_RETRY',
@@ -701,7 +746,7 @@ export async function deskMutate(
           await tx
             .update(disbursement)
             .set({ status: 'failed', failureReason: `Reabierto: ${reason}`, updatedAt: now })
-            .where(and(eq(disbursement.loanId, id), ne(disbursement.status, 'credited'), ne(disbursement.status, 'completed')))
+            .where(and(eq(disbursement.loanId, id), inArray(disbursement.status, DISBURSEMENT_REOPENABLE_STATES)))
           return true
         })
         if (!done) return { ok: false, error: CONFLICT_MESSAGE, code: 'conflict' }

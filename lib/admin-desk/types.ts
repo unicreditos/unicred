@@ -29,6 +29,7 @@ export type DisbursementStatus =
   | 'processing'
   | 'completed'
   | 'failed'
+  | 'cancelled'
 
 export type CollectionBucket = 'al_dia' | '1_30' | '31_60' | '61_90' | '90_plus'
 
