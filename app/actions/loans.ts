@@ -7,7 +7,7 @@ import { recordAudit } from '@/lib/audit'
 import { persistBcraConsultation } from '@/lib/bcra-persist'
 import { isValidCuit, normalizeCuit } from '@/lib/bcra'
 import { db } from '@/lib/db'
-import { computeFrenchAmortization } from '@/lib/finance'
+import { assertLoanInputs, computeFrenchAmortization } from '@/lib/finance'
 import { ensureLoanContract, notifyContractReady, syncOverdueInstallments } from '@/lib/legal/expediente'
 import { decideUnderwriting, recommendationOf, statusForDecision, manualDecisionOnly, MANUAL_DECISION_NOTICE, computeCreditOffer, OPEN_LOAN_STATUSES, type AppRepaymentHistory } from '@/lib/loan-underwriting'
 import { getActiveRiskRules } from '@/lib/risk-rules'
@@ -456,6 +456,7 @@ export async function requestLoan(input: {
     }
   }
 
+  assertLoanInputs(amount, term, monthlyRate)
   const amort = computeFrenchAmortization(amount, term, monthlyRate)
 
   const decision = decideUnderwriting({

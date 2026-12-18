@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { contractContentHash, signatureRecordHash } from '@/lib/legal/contract-hash'
 import { recordAudit } from '@/lib/audit'
 import { mobileAdminApiEnabled } from '@/lib/mobile/policy'
+import { MOBILE_UPLOAD_MAX_FILES, MOBILE_UPLOAD_MAX_PENDING, checkMobileUpload } from '@/lib/mobile/upload-check'
 import { hasPermission, type PermissionKey } from '@/lib/rbac'
 import { db } from '@/lib/db'
 import {
@@ -33,7 +34,7 @@ import { SERVICE_CATEGORIES, SERVICE_PROVIDERS } from '@/lib/services/catalog'
 import { getRoleForUser, newId } from '@/lib/session'
 import { createDiditSession, diditApprovedForUser, isDiditConfigured } from '@/lib/didit'
 import { assertKey6 } from '@/lib/key6-store'
-import { computeFrenchAmortization, frenchAmortizationSchedule } from '@/lib/finance'
+import { assertLoanInputs, computeFrenchAmortization, frenchAmortizationSchedule } from '@/lib/finance'
 import { loanPricingFields } from '@/lib/loan-rates'
 import {
   computeCreditOffer,
@@ -483,6 +484,7 @@ export async function mobileApplyLoan(
     return { id: loanId, status: manualDecisionOnly() ? 'PENDING' : 'REJECTED', applicationDate: new Date().toISOString() }
   }
 
+  assertLoanInputs(amount, term, monthlyRate)
   const amort = computeFrenchAmortization(amount, term, monthlyRate)
   const decision = decideUnderwriting({
     score,
@@ -1152,21 +1154,27 @@ export async function mobilePresign(userId: string, input: { fileName: string; c
   }
 }
 
-const ALLOWED_MOBILE_UPLOAD_MIME = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp'])
-
 export async function mobileStoreUploadBlob(
   userId: string,
   path: string,
   contentType: string,
   dataBase64: string,
 ) {
-  if (!path.startsWith(`mobile/${userId}/`)) throw new Error('Path inválido')
-  if (dataBase64.length > 5_500_000) throw new Error('Archivo demasiado grande (máx. ~4MB)')
-  if (!ALLOWED_MOBILE_UPLOAD_MIME.has(contentType)) {
-    throw new Error('Solo se aceptan PDF, JPG, PNG o WEBP.')
-  }
+  if (!path.startsWith(`mobile/${userId}/`) || path.includes('..')) throw new Error('Path inválido')
+  // Tipo declarado + firma binaria real + base64 válido + tamaño decodificado (lib/mobile/upload-check.ts).
+  const check = checkMobileUpload(contentType, dataBase64)
+  if (!check.ok) throw new Error(check.message)
+  contentType = check.mime
   const meta = await getMobileMeta(userId)
   const pending = { ...((meta.pendingUploads as OcrBag) || {}) }
+  // Tope de pendientes: sin esto una cuenta podía llenar su fila de metadatos con base64 sin límite.
+  if (!(path in pending) && Object.keys(pending).length >= MOBILE_UPLOAD_MAX_PENDING) {
+    throw new Error('Tenés demasiados archivos sin confirmar. Terminá la carga anterior e intentá de nuevo.')
+  }
+  const alreadyStored = Array.isArray(meta.files) ? (meta.files as unknown[]).length : 0
+  if (alreadyStored >= MOBILE_UPLOAD_MAX_FILES) {
+    throw new Error('Alcanzaste el máximo de archivos. Eliminá alguno para subir otro.')
+  }
   pending[path] = {
     contentType,
     dataBase64,

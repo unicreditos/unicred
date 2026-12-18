@@ -18,6 +18,17 @@ export const IVA_INTERESES = 0.21
 export const PUNITORY_RATE = 0
 
 /**
+ * Valida monto, plazo y tasa ANTES de calcular o guardar un crédito.
+ * Sin esto, plazo 0 daba cuota Infinity, un monto NaN daba NaN y una tasa negativa se aceptaba en silencio:
+ * cualquiera de esos valores terminaba persistido o mostrado como dinero. Falla cerrado con un error claro.
+ */
+export function assertLoanInputs(principal: number, term: number, monthlyRate: number): void {
+  if (!Number.isFinite(principal) || principal <= 0) throw new RangeError('Monto inválido.')
+  if (!Number.isInteger(term) || term < 1 || term > 120) throw new RangeError('Plazo inválido.')
+  if (!Number.isFinite(monthlyRate) || monthlyRate < 0 || monthlyRate > 100) throw new RangeError('Tasa inválida.')
+}
+
+/**
  * Sistema francés de amortización: cuota fija.
  * @param principal  Capital solicitado
  * @param term       Cantidad de cuotas (meses)

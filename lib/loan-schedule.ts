@@ -1,6 +1,6 @@
 import { addMonthsDateOnlyAR } from '@/lib/date-ar'
 import { bankAccount, disbursement, installment, loan } from '@/lib/db/schema'
-import { computeFrenchAmortization } from '@/lib/finance'
+import { assertLoanInputs, computeFrenchAmortization } from '@/lib/finance'
 import { canTransition } from '@/lib/loan-state'
 import { newId } from '@/lib/session'
 import { and, desc, eq } from 'drizzle-orm'
@@ -21,6 +21,7 @@ export function buildInstallmentValues(input: {
   from?: Date
 }) {
   const from = input.from ?? new Date()
+  assertLoanInputs(input.principal, input.term, input.monthlyRate)
   const amort = computeFrenchAmortization(input.principal, input.term, input.monthlyRate)
   return {
     amort,

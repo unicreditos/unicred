@@ -1,28 +1,6 @@
 import { NextResponse } from 'next/server'
 import { mobileErrorPayload } from '@/lib/mobile/errors'
-
-const ALLOWED = new Set([
-  'https://www.unicreditos.com',
-  'https://unicreditos.com',
-  'https://unicred-one.vercel.app',
-  'http://localhost:3000',
-  'http://localhost:8081',
-  'http://127.0.0.1:8081',
-  'exp://localhost:8081',
-])
-
-function isAllowedOrigin(origin: string | null) {
-  if (!origin) return true // native apps often omit Origin
-  if (ALLOWED.has(origin)) return true
-  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true
-  if (/^exp:\/\//i.test(origin)) return true
-  if (/^unicreditos:\/\//i.test(origin)) return true
-  const extra = (process.env.MOBILE_CORS_ORIGINS || '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-  return extra.includes(origin)
-}
+import { isAllowedMobileOrigin } from '@/lib/mobile/origins'
 
 export function mobileCorsHeaders(req: Request): HeadersInit {
   const origin = req.headers.get('origin')
@@ -32,7 +10,7 @@ export function mobileCorsHeaders(req: Request): HeadersInit {
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   }
-  if (origin && isAllowedOrigin(origin)) {
+  if (origin && isAllowedMobileOrigin(origin)) {
     headers['Access-Control-Allow-Origin'] = origin
     headers['Access-Control-Allow-Credentials'] = 'true'
   } else if (!origin) {

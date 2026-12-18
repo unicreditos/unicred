@@ -4,6 +4,7 @@ import { and } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { account, profile, user as userTable } from '@/lib/db/schema'
 import { getRoleForUser, newId } from '@/lib/session'
+import { checkMobileSignup } from '@/lib/mobile/signup-check'
 import { bearerFromRequest, passwordFingerprint, signMobileToken, verifyMobileToken } from '@/lib/mobile/jwt'
 
 /** IP del caller para las rutas mobile (login/signup/reset no tienen sesión todavía). */
@@ -80,9 +81,10 @@ export async function mobileLogin(email: string, password: string) {
 }
 
 export async function mobileSignup(email: string, password: string, name: string) {
-  const emailNorm = email.toLowerCase().trim()
-  const display = name.trim() || emailNorm.split('@')[0]
-  if (password.length < 8) throw new Error('La contraseña debe tener al menos 8 caracteres')
+  const check = checkMobileSignup(email, password, name)
+  if (!check.ok) throw new Error(check.message)
+  const emailNorm = check.email
+  const display = check.name || emailNorm.split('@')[0]
 
   const [existing] = await db.select({ id: userTable.id }).from(userTable).where(eq(userTable.email, emailNorm)).limit(1)
   if (existing) throw new Error('El email ya está registrado')

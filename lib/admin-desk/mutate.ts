@@ -42,7 +42,7 @@ import { assertKey6 } from '@/lib/key6-store'
 import { listEvidence, readEvidenceVerified } from '@/lib/evidence'
 import { ocrMergeSql } from '@/lib/kyc-ocr-merge'
 import { key6Record, evaluateKey6 } from '@/lib/key6'
-import { computeFrenchAmortization } from '@/lib/finance'
+import { assertLoanInputs, computeFrenchAmortization } from '@/lib/finance'
 import { ensureLoanContract, notifyContractReady, requireAcceptedContract } from '@/lib/legal/expediente'
 import { loadKycFacts, loadReopenFacts } from '@/lib/loan-admin-facts'
 import {
@@ -693,6 +693,7 @@ export async function deskMutate(
           return fail('Plazo fuera de rango')
         }
         const monthlyRate = Number(prod.monthlyRate)
+        assertLoanInputs(amount, installmentsCount, monthlyRate)
         const amort = computeFrenchAmortization(amount, installmentsCount, monthlyRate)
         const id = newId('loan')
         const now = new Date()
@@ -794,6 +795,7 @@ export async function deskMutate(
         if (!verdict.ok) return fail(verdict.error)
         const nextAmount = amount ?? Number(row.principal)
         const nextTerm = installments ?? row.term
+        assertLoanInputs(nextAmount, nextTerm, Number(row.monthlyRate))
         const amort = computeFrenchAmortization(nextAmount, nextTerm, Number(row.monthlyRate))
         const patch = {
           principal: nextAmount.toFixed(2),
