@@ -1,5 +1,5 @@
 import { requireMobileUserId } from '@/lib/mobile/auth'
-import { mobileJson, mobileOptions } from '@/lib/mobile/cors'
+import { mobileJson, mobileErrorJson, mobileOptions } from '@/lib/mobile/cors'
 import {
   mobilePushDelete,
 } from '@/lib/mobile/ops'
@@ -16,8 +16,6 @@ export async function DELETE(req: Request,{ params }: { params: Promise<Record<s
     const userId = await requireMobileUserId(req)
     const token = decodeURIComponent(String((await params).token)); return mobileJson(req, await mobilePushDelete(userId, token))
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'error'
-    const status = /unauthor/i.test(message) || message === 'unauthorized' ? 401 : /No autorizado/i.test(message) ? 403 : 400
-    return mobileJson(req, { message }, { status })
+    return mobileErrorJson(req, err)
   }
 }

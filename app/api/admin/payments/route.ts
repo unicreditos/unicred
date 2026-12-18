@@ -1,5 +1,5 @@
 import { requireMobileUserId } from '@/lib/mobile/auth'
-import { mobileJson, mobileOptions } from '@/lib/mobile/cors'
+import { mobileJson, mobileErrorJson, mobileOptions } from '@/lib/mobile/cors'
 import {
   requireMobileAdmin,
   mobileAdminPayments,
@@ -18,8 +18,6 @@ export async function GET(req: Request) {
     await requireMobileAdmin(userId, 'payments.read')
     const u = new URL(req.url); return mobileJson(req, await mobileAdminPayments(Number(u.searchParams.get('page')||1), Number(u.searchParams.get('limit')||50)))
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'error'
-    const status = /unauthor/i.test(message) || message === 'unauthorized' ? 401 : /No autorizado/i.test(message) ? 403 : 400
-    return mobileJson(req, { message }, { status })
+    return mobileErrorJson(req, err)
   }
 }

@@ -1,5 +1,5 @@
 import { requireMobileUserId } from '@/lib/mobile/auth'
-import { mobileJson, mobileOptions } from '@/lib/mobile/cors'
+import { mobileJson, mobileErrorJson, mobileOptions } from '@/lib/mobile/cors'
 import {
   requireMobileAdmin,
   mobileAdminDisburseLoan,
@@ -18,8 +18,6 @@ export async function POST(req: Request,{ params }: { params: Promise<Record<str
     await requireMobileAdmin(userId, 'disbursements.credit')
     const id = String((await params).id); return mobileJson(req, await mobileAdminDisburseLoan(userId, id))
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'error'
-    const status = /unauthor/i.test(message) || message === 'unauthorized' ? 401 : /No autorizado/i.test(message) ? 403 : 400
-    return mobileJson(req, { message }, { status })
+    return mobileErrorJson(req, err)
   }
 }

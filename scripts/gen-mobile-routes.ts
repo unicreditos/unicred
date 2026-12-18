@@ -254,12 +254,12 @@ function render(spec: Spec) {
   const methods = spec.methods
   const imports = [
     `import { requireMobileUserId${spec.admin ? ', requireMobileAdmin' : ''} } from '@/lib/mobile/auth'`,
-    `import { mobileJson, mobileOptions } from '@/lib/mobile/cors'`,
+    `import { mobileJson, mobileErrorJson, mobileOptions } from '@/lib/mobile/cors'`,
     `import * as ops from '@/lib/mobile/ops'`,
   ]
   // Fix requireMobileAdmin - it's in ops not auth
   const importBlock = `import { requireMobileUserId } from '@/lib/mobile/auth'
-import { mobileJson, mobileOptions } from '@/lib/mobile/cors'
+import { mobileJson, mobileErrorJson, mobileOptions } from '@/lib/mobile/cors'
 import {
   requireMobileAdmin,
   mobileApplyLoan,
@@ -316,9 +316,7 @@ import {
     const body = ['POST','PUT','PATCH'].includes('${m}') ? await req.json().catch(() => ({})) : {}
     ${spec.handler.replace(/req\.method/g, `'${m}'`)}
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'error'
-    const status = /unauthor/i.test(message) || message === 'unauthorized' ? 401 : /No autorizado/i.test(message) ? 403 : 400
-    return mobileJson(req, { message }, { status })
+    return mobileErrorJson(req, err)
   }
 }`
     })

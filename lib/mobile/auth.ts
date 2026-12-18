@@ -4,7 +4,7 @@ import { and } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { account, profile, user as userTable } from '@/lib/db/schema'
 import { getRoleForUser, newId } from '@/lib/session'
-import { bearerFromRequest, signMobileToken, verifyMobileToken } from '@/lib/mobile/jwt'
+import { bearerFromRequest, passwordFingerprint, signMobileToken, verifyMobileToken } from '@/lib/mobile/jwt'
 
 /** IP del caller para las rutas mobile (login/signup/reset no tienen sesión todavía). */
 export function mobileClientKey(req: Request): string {
@@ -75,7 +75,7 @@ export async function mobileLogin(email: string, password: string) {
   if (!ok) throw new Error(INVALID_CREDENTIALS)
 
   const role = await getRoleForUser(usr.id)
-  const token = signMobileToken({ userId: usr.id, email: usr.email })
+  const token = signMobileToken({ userId: usr.id, email: usr.email, pv: passwordFingerprint(acc.password) })
   return { token, user: await toAuthUser({ ...usr, role }) }
 }
 
@@ -118,7 +118,7 @@ export async function mobileSignup(email: string, password: string, name: string
     updatedAt: now,
   })
 
-  const token = signMobileToken({ userId, email: emailNorm })
+  const token = signMobileToken({ userId, email: emailNorm, pv: passwordFingerprint(hashed) })
   return {
     token,
     user: await toAuthUser({ id: userId, email: emailNorm, name: display, role: 'customer' }),
@@ -144,5 +144,12 @@ export async function requireMobileUserId(req: Request): Promise<string> {
     .where(eq(userTable.id, payload.sub))
     .limit(1)
   if (!usr || usr.banned) throw new Error('unauthorized')
+  // Token ligado a la contraseña vigente: si se cambió o restableció, el token anterior deja de valer.
+  const [acc] = await db
+    .select({ password: account.password })
+    .from(account)
+    .where(and(eq(account.userId, usr.id), eq(account.providerId, 'credential')))
+    .limit(1)
+  if (!payload.pv || payload.pv !== passwordFingerprint(acc?.password)) throw new Error('unauthorized')
   return usr.id
 }

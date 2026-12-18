@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm'
 import { contractContentHash, signatureRecordHash } from '@/lib/legal/contract-hash'
 import { recordAudit } from '@/lib/audit'
+import { mobileAdminApiEnabled } from '@/lib/mobile/policy'
 import { hasPermission, type PermissionKey } from '@/lib/rbac'
 import { db } from '@/lib/db'
 import {
@@ -165,6 +166,19 @@ async function getMobileMeta(userId: string): Promise<OcrBag> {
 export async function requireMobileAdmin(userId: string, permission?: PermissionKey) {
   const role = await getRoleForUser(userId)
   if (role !== 'admin') throw new Error('No autorizado')
+  // El token móvil no pasa por el segundo factor que sí exige el panel web (lib/session.ts). Por eso la
+  // administración por API queda apagada salvo que se active a propósito con MOBILE_ADMIN_API=on.
+  if (!mobileAdminApiEnabled()) {
+    await recordAudit({
+      actorUserId: userId,
+      action: 'ACTION_DENIED',
+      entityType: 'api_admin',
+      severity: 'warning',
+      summary: 'Intento de usar la API de administración móvil, deshabilitada (sin segundo factor)',
+      changes: { permission: permission ?? null },
+    })
+    throw new Error('No autorizado: la administración por API móvil está deshabilitada. Usá el panel web.')
+  }
   if (permission && !(await hasPermission(userId, permission))) {
     await recordAudit({
       actorUserId: userId,
@@ -1326,7 +1340,7 @@ export async function mobileAdminApproveLoan(adminId: string, id: string, note?:
   return { success: true, message: 'Préstamo aprobado' }
 }
 
-export async function mobileAdminRejectLoan(_adminId: string, id: string, reason: string) {
+export async function mobileAdminRejectLoan(adminId: string, id: string, reason: string) {
   const [existing] = await db.select().from(loan).where(eq(loan.id, id)).limit(1)
   if (!existing) throw new Error('Préstamo no encontrado')
   assertHumanDecision({ action: 'reject', note: reason })
@@ -1337,6 +1351,15 @@ export async function mobileAdminRejectLoan(_adminId: string, id: string, reason
       .set({ status: 'rejected', rejectionReason: reason || 'Rechazado', disbursedAt: null, updatedAt: new Date() })
       .where(eq(loan.id, id))
     await tx.delete(installment).where(eq(installment.loanId, id))
+  })
+  await recordAudit({
+    actorUserId: adminId,
+    action: 'LOAN_REJECTED',
+    entityType: 'loan',
+    entityId: id,
+    targetUserId: existing.userId,
+    summary: `Rechazado por API de administración: ${(reason ?? '').trim() || 'sin motivo'}`,
+    changes: { motivo: (reason ?? '').trim() || null, estadoAnterior: existing.status },
   })
   await notifyLoanRejected({ userId: existing.userId, reason: reason?.trim() || 'Rechazado' })
   return { success: true, message: 'Préstamo rechazado' }
@@ -1384,6 +1407,15 @@ export async function mobileAdminDisburseLoan(adminId: string, id: string) {
       now,
     })
   })
+  await recordAudit({
+    actorUserId: adminId,
+    action: 'DISBURSEMENT_ORDERED',
+    entityType: 'loan',
+    entityId: id,
+    targetUserId: existing.userId,
+    summary: `Orden de desembolso registrada por API de administración por $ ${Number(existing.principal).toLocaleString('es-AR')}`,
+    changes: { disbursementId, principal: Number(existing.principal), estadoAnterior: existing.status },
+  })
   return {
     success: true,
     disbursementId,
@@ -1426,9 +1458,21 @@ export async function mobileAdminCustomers(search?: string, page = 1, limit = 50
   return { items: rows.slice(start, start + limit), total: rows.length }
 }
 
-export async function mobileAdminSetScore(_adminId: string, customerId: string, score: number) {
-  if (score < 300 || score > 950) throw new Error('Score inválido')
+export async function mobileAdminSetScore(adminId: string, customerId: string, score: number) {
+  if (!Number.isFinite(score) || score < 300 || score > 950) throw new Error('Score inválido')
+  const [before] = await db.select({ creditScore: profile.creditScore }).from(profile).where(eq(profile.userId, customerId)).limit(1)
+  if (!before) throw new Error('Cliente no encontrado')
   await db.update(profile).set({ creditScore: score, updatedAt: new Date() }).where(eq(profile.userId, customerId))
+  await recordAudit({
+    actorUserId: adminId,
+    action: 'CREDIT_SCORE_SET',
+    entityType: 'profile',
+    entityId: customerId,
+    targetUserId: customerId,
+    severity: 'warning',
+    summary: `Score cambiado a mano por API de administración: ${before.creditScore ?? 'sin score'} → ${score}`,
+    changes: { antes: before.creditScore ?? null, despues: score },
+  })
   return { success: true, message: 'Score actualizado' }
 }
 
@@ -1436,10 +1480,18 @@ export async function mobileAdminKycApprove(adminId: string, customerId: string)
   // Key 6: sin DNI frente, dorso y selfie en archivo (prueba de vida y sesion aprobadas) no se aprueba a un cliente.
   await assertKey6(customerId, 'mobile_admin_kyc_approve', adminId)
   await upsertKycApproved(customerId, 'mobile_admin')
+  await recordAudit({
+    actorUserId: adminId,
+    action: 'KYC_APPROVED',
+    entityType: 'kyc',
+    entityId: customerId,
+    targetUserId: customerId,
+    summary: 'KYC aprobado por API de administración',
+  })
   return { success: true, message: 'KYC aprobado' }
 }
 
-export async function mobileAdminKycReject(_adminId: string, customerId: string, reason: string) {
+export async function mobileAdminKycReject(adminId: string, customerId: string, reason: string) {
   await db.update(profile).set({ kycStatus: 'rejected', updatedAt: new Date() }).where(eq(profile.userId, customerId))
   await db
     .update(kycVerification)
@@ -1447,10 +1499,19 @@ export async function mobileAdminKycReject(_adminId: string, customerId: string,
       status: 'rejected',
       rejectionReason: reason || 'Rechazado',
       updatedAt: new Date(),
-      reviewedBy: 'mobile_admin',
+      reviewedBy: adminId,
       reviewedAt: new Date(),
     })
     .where(eq(kycVerification.userId, customerId))
+  await recordAudit({
+    actorUserId: adminId,
+    action: 'KYC_REJECTED',
+    entityType: 'kyc',
+    entityId: customerId,
+    targetUserId: customerId,
+    summary: `KYC rechazado por API de administración: ${(reason ?? '').trim() || 'sin motivo'}`,
+    changes: { motivo: (reason ?? '').trim() || null },
+  })
   return { success: true, message: 'KYC rechazado' }
 }
 

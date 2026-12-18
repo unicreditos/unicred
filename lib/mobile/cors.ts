@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { mobileErrorPayload } from '@/lib/mobile/errors'
 
 const ALLOWED = new Set([
   'https://www.unicreditos.com',
@@ -52,4 +53,10 @@ export function mobileJson(req: Request, body: unknown, init?: { status?: number
 
 export function mobileOptions(req: Request) {
   return withMobileCors(req, new NextResponse(null, { status: 204 }))
+}
+
+/** Respuesta de error sin detalles internos (ver lib/mobile/errors.ts). */
+export function mobileErrorJson(req: Request, err: unknown) {
+  const { message, status } = mobileErrorPayload(err)
+  return mobileJson(req, { message }, { status })
 }

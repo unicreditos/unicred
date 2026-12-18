@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 
 function secret() {
   const s = process.env.MOBILE_JWT_SECRET?.trim() || process.env.BETTER_AUTH_SECRET?.trim()
@@ -12,20 +12,30 @@ function b64urlJson(value: unknown) {
   return Buffer.from(JSON.stringify(value)).toString('base64url')
 }
 
+/**
+ * Huella de la contraseña vigente (nunca el hash completo). Viaja dentro del token: cambiar o restablecer la
+ * contraseña cambia la huella e invalida todos los tokens emitidos antes, sin tabla de sesiones.
+ */
+export function passwordFingerprint(passwordHash: string | null | undefined): string {
+  return createHash('sha256').update(`pwd:${passwordHash ?? ''}`).digest('hex').slice(0, 24)
+}
+
 export type MobileTokenPayload = {
   sub: string
   email: string
+  pv?: string
   iat: number
   exp: number
 }
 
 /** JWT HS256 propio para la app Expo (Bearer). Misma DB que Better Auth. */
-export function signMobileToken(input: { userId: string; email: string }, expiresInSec = 60 * 60 * 24 * 14) {
+export function signMobileToken(input: { userId: string; email: string; pv?: string }, expiresInSec = 60 * 60 * 24 * 14) {
   const now = Math.floor(Date.now() / 1000)
   const header = b64urlJson({ alg: 'HS256', typ: 'JWT' })
   const body = b64urlJson({
     sub: input.userId,
     email: input.email,
+    pv: input.pv,
     iat: now,
     exp: now + expiresInSec,
   } satisfies MobileTokenPayload)

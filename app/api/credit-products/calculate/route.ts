@@ -1,4 +1,4 @@
-import { mobileJson, mobileOptions } from '@/lib/mobile/cors'
+import { mobileJson, mobileErrorJson, mobileOptions } from '@/lib/mobile/cors'
 import {
   mobileCalculateCredit,
 } from '@/lib/mobile/ops'
@@ -15,8 +15,6 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({}))
     return mobileJson(req, await mobileCalculateCredit(body as any))
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'error'
-    const status = /unauthor/i.test(message) || message === 'unauthorized' ? 401 : /No autorizado/i.test(message) ? 403 : 400
-    return mobileJson(req, { message }, { status })
+    return mobileErrorJson(req, err)
   }
 }

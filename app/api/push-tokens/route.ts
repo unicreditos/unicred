@@ -1,5 +1,5 @@
 import { requireMobileUserId } from '@/lib/mobile/auth'
-import { mobileJson, mobileOptions } from '@/lib/mobile/cors'
+import { mobileJson, mobileErrorJson, mobileOptions } from '@/lib/mobile/cors'
 import {
   mobilePushRegister,
 } from '@/lib/mobile/ops'
@@ -18,8 +18,6 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({}))
     const b = body as any; return mobileJson(req, await mobilePushRegister(userId, String(b.token), b.deviceType ? String(b.deviceType) : undefined))
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'error'
-    const status = /unauthor/i.test(message) || message === 'unauthorized' ? 401 : /No autorizado/i.test(message) ? 403 : 400
-    return mobileJson(req, { message }, { status })
+    return mobileErrorJson(req, err)
   }
 }
