@@ -65,7 +65,6 @@ const GROUPS: Group[] = [
     label: 'Finanzas',
     icon: 'chart',
     children: [
-      { label: 'Panel Ejecutivo (Recharts)', route: '/admin/panel-control', perm: 'finance.read' },
       { label: 'Finanzas', route: '/admin/finanzas/resumen', perm: 'finance.read' },
       { label: 'Analíticas', route: '/admin/finanzas/analiticas', perm: 'finance.read' },
     ],
