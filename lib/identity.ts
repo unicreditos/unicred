@@ -2,6 +2,7 @@ import { arcaConfigured, lookupCuitsByDocumento, lookupPersonaByCuit } from '@/l
 import { taxConditionLabel, type TaxCondition } from '@/lib/arca/tax-condition'
 import { getDeudas, getDeudasHistoricas, isValidCuit, normalizeCuit } from '@/lib/bcra'
 import { resolveGeoFromPadron } from '@/lib/geo-ar'
+import { uniqueCuilChoices } from '@/lib/identity-choices'
 
 export type AccountKind = 'persona' | 'comercio'
 
@@ -194,7 +195,7 @@ export async function lookupIdentity(raw: string, kind: AccountKind): Promise<Id
     const fromPadron = await lookupCuitsByDocumento(digits)
     const prefixes = kind === 'comercio' ? [...PERSON_PREFIXES, ...COMPANY_PREFIXES] : PERSON_PREFIXES
     const guessed = prefixes.map((prefix) => buildCuit(prefix, digits))
-    const candidates = Array.from(new Set(fromPadron.length ? fromPadron : guessed))
+    const candidates = Array.from(new Set((fromPadron.length ? fromPadron : guessed).map((c) => String(c).replace(/\D/g, ''))))
     const enriched = await Promise.all(candidates.map((cuit) => enrichFromPublicApis(cuit)))
     const named = enriched.filter((row) => row.name)
     const match = named[0] ?? enriched[0]
@@ -202,9 +203,9 @@ export async function lookupIdentity(raw: string, kind: AccountKind): Promise<Id
       ok: true,
       inputKind: 'dni',
       match: { ...match, dni: digits },
-      alternatives: enriched
-        .filter((row) => row.cuil !== match.cuil)
-        .map((row) => ({ ...row, dni: digits })),
+      alternatives: uniqueCuilChoices(
+        enriched.filter((row) => row.cuil.replace(/\D/g, '') !== match.cuil.replace(/\D/g, '')),
+      ).map((row) => ({ ...row, dni: digits })),
       alreadyRegistered: false,
       needsUserName: !match.name,
     }

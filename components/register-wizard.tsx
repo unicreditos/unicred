@@ -17,6 +17,7 @@ import {
   isSocietyLabelForDidit,
   plausiblePersonDni,
 } from '@/lib/didit-expected'
+import { uniqueCuilChoices } from '@/lib/identity-choices'
 import { formatARS } from '@/lib/finance'
 import type { IdentityMatch } from '@/lib/identity'
 import { type LoanIntent, hasLoanIntent, solicitarHref } from '@/lib/loan-intent'
@@ -104,6 +105,10 @@ export function RegisterWizard({
     diditConfigured?: boolean
     manualReview?: boolean
   } | null>(null)
+
+  // Antes se comparaba el nombre contra el propio nombre del padrón (siempre iguales): el botón quedaba bloqueado para todos.
+  const identityLooksLikeCompany = isSocietyLabelForDidit(name, '')
+  const cuilChoices = identity ? uniqueCuilChoices([identity, ...alternatives]) : []
 
   const idx = STEPS.indexOf(step)
   const progressSteps = STEPS.filter((s) => s !== 'resultado')
@@ -434,16 +439,16 @@ export function RegisterWizard({
         <section className="space-y-6">
           <Header title="Confirmá tu identidad" text="Si el nombre no es el tuyo, no continúes." />
           <div className="space-y-4 rounded-2xl border border-brand-navy-200 bg-white p-5">
-            {alternatives.length > 0 && (
+            {cuilChoices.length > 1 && (
               <div className="space-y-2">
                 <p className="text-xs font-medium text-brand-navy-600">Otras claves posibles para ese DNI</p>
                 <div className="flex flex-wrap gap-2">
-                  {[identity, ...alternatives].map((alt) => (
+                  {cuilChoices.map((alt) => (
                     <Button
                       key={alt.cuil}
                       type="button"
                       size="sm"
-                      variant={alt.cuil === cuil ? 'default' : 'outline'}
+                      variant={alt.cuil.replace(/\D/g, '') === cuil.replace(/\D/g, '') ? 'default' : 'outline'}
                       onClick={() => applyMatch(alt)}
                     >
                       {alt.cuil}
@@ -492,12 +497,15 @@ export function RegisterWizard({
             <Alert text="El número no alcanza para un DNI de 7 u 8 dígitos. Volvé e ingresá el DNI, no un CUIL recortado." />
           ) : null}
           {!confirmedIdentity ? <p className="text-sm text-brand-navy-600">Para seguir, marcá “Confirmo que estos datos me corresponden”. Aceptar términos es un paso distinto.</p> : null}
+          {identityLooksLikeCompany ? (
+            <Alert text="El nombre parece una razón social. UNICRÉDITOS otorga préstamos solo a personas humanas: volvé e ingresá tu DNI o CUIL personal." />
+          ) : null}
           {error && <Alert text={error} />}
           <NavRow
             onBack={() => go('id')}
             nextLabel="Confirmar y seguir"
             nextDisabled={
-              !confirmedIdentity || !name.trim() || dni.replace(/\D/g, '').length < 7 || isSocietyLabelForDidit(name, identity.name)
+              !confirmedIdentity || !name.trim() || dni.replace(/\D/g, '').length < 7 || identityLooksLikeCompany
             }
             onNext={() => go('contacto')}
           />
