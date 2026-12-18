@@ -19,7 +19,6 @@ import {
   attachDiditSessionToUser,
   DIDIT_SESSION_COOKIE,
   getDiditDecision,
-  isDiditConfigured,
 } from '@/lib/didit'
 import { isStaffRole, key6Gate, key6InputFromDecision } from '@/lib/key6'
 import { recordKey6Block } from '@/lib/key6-store'
@@ -27,6 +26,7 @@ import { evaluateMerchantKyb, type RepresentativeRole } from '@/lib/merchant-kyb
 import { consumeRateLimit } from '@/lib/rate-limit'
 import { getOrCreateProfile, getSession, newId } from '@/lib/session'
 import { ensureOriginacionSchema } from '@/lib/db/ensure-originacion'
+import { DIDIT_UNAVAILABLE_MESSAGE, diditAvailable } from '@/lib/didit-availability'
 import { eq } from 'drizzle-orm'
 import { cookies, headers } from 'next/headers'
 
@@ -183,10 +183,10 @@ export async function completeRegistration(input: CompleteRegistrationInput) {
   if (manualFallback && (input.name.trim().length < 5 || !input.acceptedTerms)) {
     return { ok: false as const, error: 'Completá tus datos y aceptá las condiciones para enviar la solicitud a revisión manual.' }
   }
-  if (!manualFallback && !isDiditConfigured()) {
+  if (!manualFallback && !(await diditAvailable())) {
     return {
       ok: false as const,
-      error: 'La verificación de identidad con Didit no está disponible. Elegí revisión manual para dejar tu solicitud pendiente, o reintentá más tarde.',
+      error: DIDIT_UNAVAILABLE_MESSAGE,
     }
   }
   const jar = await cookies()

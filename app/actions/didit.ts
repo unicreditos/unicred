@@ -20,9 +20,10 @@ import {
 } from '@/lib/didit'
 import { diditPersonExpectedDetails } from '@/lib/didit-expected'
 import { getRoleForUser, getSession, newId, requireUserId } from '@/lib/session'
+import { DIDIT_UNAVAILABLE_MESSAGE, diditAvailable } from '@/lib/didit-availability'
 
 export async function getDiditPublicConfig() {
-  return { configured: isDiditConfigured() }
+  return { configured: await diditAvailable() }
 }
 
 export async function getMyDiditApproved() {
@@ -68,8 +69,8 @@ export async function startDiditVerification(input?: {
   phone?: string
   email?: string
 }) {
-  if (!isDiditConfigured()) {
-    return { ok: false as const, error: 'Didit no está configurado. Falta DIDIT_API_KEY.' }
+  if (!(await diditAvailable())) {
+    return { ok: false as const, error: DIDIT_UNAVAILABLE_MESSAGE }
   }
 
   const userId = await requireUserId()
@@ -145,8 +146,8 @@ export async function startDiditSignupVerification(input: {
   phone?: string
   email?: string
 }) {
-  if (!isDiditConfigured()) {
-    return { ok: false as const, error: 'Didit no está configurado. Falta DIDIT_API_KEY.' }
+  if (!(await diditAvailable())) {
+    return { ok: false as const, error: DIDIT_UNAVAILABLE_MESSAGE }
   }
 
   const limit = await consumeRateLimit(`didit-signup:${input.dni || input.phone || 'anon'}`, 6, 10 * 60 * 1000)
@@ -242,7 +243,7 @@ export async function getMyDiditSession() {
       .limit(1)
     if (row) {
       return {
-        configured: isDiditConfigured(),
+        configured: await diditAvailable(),
         sessionId: row.sessionId,
         status: row.status,
         url: row.verificationUrl,
@@ -253,14 +254,14 @@ export async function getMyDiditSession() {
   if (cookieId) {
     const [row] = await db.select().from(diditSession).where(eq(diditSession.sessionId, cookieId)).limit(1)
     return {
-      configured: isDiditConfigured(),
+      configured: await diditAvailable(),
       sessionId: cookieId,
       status: row?.status ?? 'Not Started',
       url: row?.verificationUrl ?? null,
     }
   }
 
-  return { configured: isDiditConfigured(), sessionId: null, status: null, url: null }
+  return { configured: await diditAvailable(), sessionId: null, status: null, url: null }
 }
 
 export async function getDiditReturnPath() {

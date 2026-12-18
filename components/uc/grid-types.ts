@@ -21,6 +21,8 @@ export type DeskRowAction = {
   field?: { name: string; label: string; required?: boolean; placeholder?: string; minLength?: number }
   choice?: { name: string; label: string; options: Array<{ value: string; label: string }> }
   danger?: boolean
+  /** Adjunto obligatorio: se sube a `endpoint` y el id devuelto viaja en el payload bajo `payloadKey`. */
+  upload?: { label: string; endpoint: string; accept: string; extra: Record<string, string>; payloadKey: string }
 }
 
 export type LinkRowAction = { kind: 'link'; label: string; href: string; icon?: IconName }

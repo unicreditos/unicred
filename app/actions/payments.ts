@@ -20,6 +20,7 @@ import { recordAudit } from '@/lib/audit'
 import { revalidateCustomer, revalidateOps } from '@/lib/revalidate'
 import { and, eq, desc, inArray, gte } from 'drizzle-orm'
 import { sameInstallmentSet } from '@/lib/payments/settle-mp'
+import { TRANSFER_OVERLAP_MESSAGE, transferOverlap } from '@/lib/payments/transfer-guard'
 import { createPaymentLinkMP, ensureMercadoPagoCustomer, getMercadoPagoPublicKey, getSiteBaseUrl, MP_CONFIG, type MPPaymentChannel } from '@/lib/mercadopago'
 import { attachMercadoPagoQr, qrDataFromGateway } from '@/lib/payments/installment-mp-qr'
 import { ensureInstallmentNetworkTicket } from '@/lib/payments/installment-mp-ticket'
@@ -903,6 +904,14 @@ export async function reportBankTransfer(installmentIds: string[], formData: For
   if (insts.some((row) => row.status === 'paid')) throw new Error('Alguna cuota ya está pagada.')
   const loanId = insts[0].loanId
   if (insts.some((row) => row.loanId !== loanId)) throw new Error('Las cuotas deben ser del mismo crédito.')
+
+  // Una cuota no puede tener dos transferencias abiertas o acreditadas (informar dos veces genera cobranzas duplicadas).
+  const priorTransfers = await db
+    .select({ status: payment.status, installmentId: payment.installmentId, gatewayResponse: payment.gatewayResponse })
+    .from(payment)
+    .where(and(eq(payment.userId, userId), eq(payment.method, 'transferencia_rm'), inArray(payment.status, ['pending_review', 'processing', 'paid'])))
+  const overlap = transferOverlap(priorTransfers, installmentIds)
+  if (overlap) throw new Error(TRANSFER_OVERLAP_MESSAGE[overlap])
 
   const declared = Number(String(formData.get('amount') || '').replace(',', '.'))
   const expected = insts.reduce((sum, row) => sum + Number(row.amount), 0)

@@ -32,7 +32,8 @@ describe('Panel admin sin depender de paneles externos', () => {
     assert.match(s, /arca_name_mismatch/)
   })
   it('las pantallas existen y estan en el menu', () => {
-    for (const p of ['webhooks-didit', 'bcra-historial', 'padron-arca']) {
+    // 'bcra-historial' se unificó en 'riesgo' (BCRA / Riesgo): la lista vive ahí y el detalle por cliente sigue en bcra-historial/[userId].
+    for (const p of ['webhooks-didit', 'riesgo', 'padron-arca']) {
       assert.ok(existsSync(new URL(`../../app/admin/originacion/${p}/page.tsx`, import.meta.url)), p)
       assert.match(src('lib/uc/admin.ts'), new RegExp(`/admin/originacion/${p}`))
     }

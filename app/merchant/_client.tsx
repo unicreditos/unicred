@@ -1079,7 +1079,7 @@ function MerchantProfileForm({
               <p className="text-sm text-muted-foreground">Comprobando Didit…</p>
             ) : !diditConfigured ? (
               <p className="text-sm text-destructive">
-                Didit no está disponible. Falta DIDIT_API_KEY en el proceso de Next. Reiniciá `next dev`.
+                La verificación automática de identidad no está disponible por el momento. Reintentá más tarde o escribinos para una revisión manual.
               </p>
             ) : (
               <DiditVerifyButton

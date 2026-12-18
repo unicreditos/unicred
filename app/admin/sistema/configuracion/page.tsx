@@ -2,6 +2,8 @@ import { Badge, Callout, Grid, Kv, NoAccess, PageHead, Pad, CardHead } from '@/c
 import type { Tone } from '@/components/uc/grid-types'
 import { loadDesk } from '@/lib/admin-desk/load'
 import { money } from '@/lib/uc/format'
+import { DeskActionButton } from '@/components/uc/desk-action'
+import { CONTINGENCY_LABEL, getContingency, type ContingencyFlag } from '@/lib/ops-flags'
 
 export const metadata = { title: 'Configuración' }
 
@@ -13,6 +15,7 @@ export default async function ConfiguracionPage() {
   if (!perms.has('users.manage')) return <>{head}<NoAccess what="la configuración" /></>
 
   const { config, products } = state
+  const contingency = await getContingency({ fresh: true })
   const active = products.filter((p) => p.active)
   const min = active.length ? Math.min(...active.map((p) => p.minAmount)) : 0
   const max = active.length ? Math.max(...active.map((p) => p.maxAmount)) : 0
@@ -33,6 +36,47 @@ export default async function ConfiguracionPage() {
           Estos valores salen del código y de las variables de entorno. Para modificarlos hay que cambiarlos en la configuración del proyecto (y
           queda en el historial de despliegues).
         </Callout>
+      </div>
+      <div style={{ marginBottom: 20 }}>
+        <Pad>
+          <CardHead title="Modo contingencia de verificaciones" />
+          <p className="uc-note" style={{ marginBottom: 12 }}>
+            Si Didit o ArgenAPI se quedan sin saldo o se caen, activá la contingencia: se deja de consultarlos y las identidades y cuentas pasan a
+            validación manual (documentos y comprobante bancario). Nadie queda bloqueado. Cada cambio queda en Auditoría.
+          </p>
+          <Kv
+            rows={(['identity', 'bank'] as ContingencyFlag[]).map((flag): [string, React.ReactNode] => {
+              const on = contingency[flag]
+              const forced = contingency.forcedByEnv[flag]
+              return [
+                CONTINGENCY_LABEL[flag],
+                <span key={flag} style={{ display: 'inline-flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <Badge tone={on ? 'warning' : 'success'}>{on ? 'Contingencia activa (validación manual)' : 'Automático'}</Badge>
+                  {forced ? (
+                    <span className="uc-note">Forzada por la variable VERIFICATION_CONTINGENCY: se apaga desde el entorno.</span>
+                  ) : (
+                    <DeskActionButton
+                      spec={{
+                        kind: 'desk',
+                        label: on ? 'Volver a automático' : 'Activar contingencia',
+                        action: 'setContingency',
+                        payload: { flag, on: on ? 'off' : 'on' },
+                        title: on ? `Volver a automático: ${CONTINGENCY_LABEL[flag]}` : `Activar contingencia: ${CONTINGENCY_LABEL[flag]}`,
+                        warning: on
+                          ? 'Se vuelve a consultar el servicio externo en cada verificación.'
+                          : 'Se deja de consultar el servicio externo. Lo que entre queda pendiente de validación manual.',
+                        confirmLabel: on ? 'Volver a automático' : 'Activar',
+                        success: on ? 'Verificación automática reactivada.' : 'Contingencia activada.',
+                        field: { name: 'note', label: 'Motivo', required: true, minLength: 8, placeholder: 'Ej.: sin saldo en el servicio' },
+                        danger: !on,
+                      }}
+                    />
+                  )}
+                </span>,
+              ]
+            })}
+          />
+        </Pad>
       </div>
       <Grid cols="2">
         <Pad>

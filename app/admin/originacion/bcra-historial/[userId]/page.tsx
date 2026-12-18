@@ -18,7 +18,7 @@ export default async function BcraClientePage({ params }: { params: Promise<{ us
   const items = await bcraHistory(userId).catch(() => [])
   return (
     <>
-      <BackLink href="/admin/originacion/bcra-historial">Volver al historial</BackLink>
+      <BackLink href="/admin/originacion/riesgo">Volver a BCRA / Riesgo</BackLink>
       {head}
       <Card>
         <CardHead title={`Consultas (${items.length})`} aside={perms.has('risk.score.write') ? <ActionButton url={`/api/admin/bcra/${userId}`} label="Actualizar consulta" confirm="Se consulta al BCRA con el CUIL del cliente. ¿Continuar?" /> : undefined} />

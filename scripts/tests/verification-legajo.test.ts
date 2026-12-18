@@ -27,12 +27,14 @@ test('Didit automático sin revisor y consulta ARCA registrada', () => {
 test('cuenta: intentos de ArgenAPI fallidos y validación manual, más reciente primero', () => {
   const acc = { id: 'a1', bankName: 'Banco X', cbu: '0170099220000067797370', cvu: null, alias: null, isVerified: true, verificationMethod: 'manual_review', verifiedAt: '2026-12-02T00:00:00Z', verifiedBy: 'op1', verificationData: { attempts: [
     { at: '2026-12-01T00:00:00Z', method: 'unicred_lookup', ok: false, status: 'quota_exceeded', message: 'Sin saldo' },
-    { at: '2026-12-02T00:00:00Z', method: 'manual_review', ok: true, by: 'op1', message: 'Validada con comprobante' },
+    { at: '2026-12-02T00:00:00Z', method: 'manual_review', ok: true, by: 'op1', message: 'Validada con comprobante', proofId: 'bp_1' },
   ] } }
   const l = buildLegajo({ ...base, accounts: [acc], names: { op1: 'Ana' } })
   assert.equal(l.length, 2)
   assert.equal(l[0].origin, 'Manual')
   assert.equal(l[0].by, 'Ana')
+  assert.equal(l[0].proofId, 'bp_1')
+  assert.equal(l[1].proofId, null)
   assert.equal(l[1].status, 'rejected')
   assert.match(l[1].detail, /····7370/)
   assert.ok(!l[1].detail.includes('0170099220000067797370'))

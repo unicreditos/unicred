@@ -9,6 +9,7 @@ import {
   disbursementEmail,
   emailOrigin,
   kycStatusEmail,
+  kycManualEmail,
   infoRequestEmail,
   loanCancelledEmail,
   loanConditionsEmail,
@@ -185,6 +186,12 @@ export async function notifyKycDecision(input: { userId: string; status: 'approv
       panelUrl: `${emailOrigin()}/dashboard?tab=kyc_biometrico`,
     }),
   )
+}
+
+export async function notifyKycManual(input: { userId: string }) {
+  const u = await userMail(input.userId)
+  if (!u) return
+  await deliver(kycManualEmail({ to: u.email, name: u.name, panelUrl: `${emailOrigin()}/dashboard/perfil/identidad` }))
 }
 
 export async function notifySupportClaim(input: {

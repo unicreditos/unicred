@@ -411,6 +411,28 @@ export function kycStatusEmail(input: {
   return { to: input.to, subject, html, text }
 }
 
+export function kycManualEmail(input: { to: string; name?: string | null; panelUrl: string }): EmailMessage {
+  const who = input.name?.trim() || 'Hola'
+  const subject = `Necesitamos tus documentos para verificar tu identidad — ${BRAND.company}`
+  const text = brandedText([
+    `${who},`,
+    '',
+    'La verificación automática de identidad no está disponible por el momento, así que la haremos con tus documentos.',
+    'Ingresá a tu panel y subí el frente y el dorso de tu DNI, una selfie y un breve video. Un integrante del equipo los revisa.',
+    '',
+    input.panelUrl,
+  ])
+  const html = brandedEmailHtml({
+    title: 'Subí tus documentos',
+    bodyHtml: `
+      <p style="font-size:14px;line-height:1.6;margin:0 0 16px">${escapeHtml(who)}, la verificación automática de identidad no está disponible por el momento, así que la haremos con tus documentos.</p>
+      <p style="font-size:14px;line-height:1.6;margin:0 0 24px">Subí el frente y el dorso de tu DNI, una selfie y un breve video desde tu panel. Un integrante del equipo los revisa.</p>
+    `,
+    cta: { href: input.panelUrl, label: 'Subir documentos' },
+  })
+  return { to: input.to, subject, html, text }
+}
+
 export function infoRequestEmail(input: {
   to: string
   name?: string | null

@@ -1,34 +1,37 @@
 import { DataGrid } from '@/components/uc/data-grid'
 import { NoAccess, PageHead } from '@/components/uc/blocks'
 import type { GridRow } from '@/components/uc/grid-types'
-import { auditAdminView, loadDesk } from '@/lib/admin-desk/load'
-import { bcraBadge, clientCell, clientIndex, clientSearch } from '@/lib/uc/admin'
+import { auditAdminView, loadDeskChrome } from '@/lib/admin-desk/load'
+import { bcraLatestPerClient } from '@/lib/admin-external'
+import { bcraBadge } from '@/lib/uc/admin'
 
 export const metadata = { title: 'BCRA / Riesgo' }
+export const dynamic = 'force-dynamic'
 
+/** Una sola vista del riesgo: última situación en la Central de Deudores de cada cliente, deuda, score y acceso al historial completo. */
 export default async function RiesgoPage() {
-  const { state, perms, userId } = await loadDesk()
-  const head = <PageHead title="BCRA / Riesgo" description="Situación en la Central de Deudores del BCRA y score interno de cada cliente." />
+  const { perms, userId } = await loadDeskChrome()
+  const head = <PageHead title="BCRA / Riesgo" description="Última consulta de cada cliente en la Central de Deudores y su score interno. Abrí un cliente para ver todas las consultas e imprimir cada informe." />
   if (!perms.has('risk.read')) return <>{head}<NoAccess what="la información de riesgo" /></>
   await auditAdminView(userId, 'riesgo_bcra')
-
-  const idx = clientIndex(state)
-  const rows: GridRow[] = state.cendeu.map((r) => {
-    const sit = r.sit5 ? 5 : r.sit4 ? 4 : r.sit3 ? 3 : r.sit2 ? 2 : r.sit1 ? 1 : 0
+  const found = await bcraLatestPerClient().catch(() => [])
+  const rows: GridRow[] = found.map((r) => {
+    const sit = r.worstSituation == null ? 0 : Number(r.worstSituation)
     return {
-      id: r.id,
-      cliente: clientCell(idx, r.clientId),
-      q: `${clientSearch(idx, r.clientId)} ${idx.get(r.clientId)?.cuit ?? ''}`,
-      cuil: idx.get(r.clientId)?.cuit ?? '',
+      id: String(r.userId),
+      cliente: { a: String(r.name || r.email || 'Cliente'), b: String(r.email || '') || undefined },
+      q: `${r.name ?? ''} ${r.email ?? ''} ${r.cuil ?? ''}`,
+      cuil: String(r.cuil ?? ''),
       sitKey: sit >= 3 ? '3' : String(sit),
       sit: bcraBadge(sit),
-      entidades: r.entities,
-      score: r.score,
-      obs: r.observations,
-      consulta: r.consultedAt,
+      deuda: r.totalDebt == null ? null : Number(r.totalDebt),
+      entidades: r.entitiesCount == null ? null : Number(r.entitiesCount),
+      score: r.computedScore == null ? null : Number(r.computedScore),
+      consultas: Number(r.consultas ?? 0),
+      ultima: r.createdAt ? new Date(String(r.createdAt)).toISOString() : null,
+      acciones: [{ kind: 'link' as const, label: 'Historial', href: `/admin/originacion/bcra-historial/${encodeURIComponent(String(r.userId))}` }],
     }
   })
-
   return (
     <>
       {head}
@@ -37,11 +40,11 @@ export default async function RiesgoPage() {
           id: 'riesgo',
           rows,
           pageSize: 15,
-          sort: { key: 'consulta', dir: -1 },
-          dateKey: 'consulta',
-          dateLabel: 'Consulta',
+          sort: { key: 'ultima', dir: -1 },
+          dateKey: 'ultima',
+          dateLabel: 'Última consulta',
           searchKeys: ['q'],
-          searchPlaceholder: 'Cliente, DNI o CUIL',
+          searchPlaceholder: 'Nombre, email o CUIL',
           chips: {
             label: 'Situación BCRA',
             key: 'sitKey',
@@ -54,12 +57,14 @@ export default async function RiesgoPage() {
           },
           columns: [
             { key: 'cliente', label: 'Cliente', kind: 'stack' },
-            { key: 'cuil', label: 'CUIL', kind: 'num' },
+            { key: 'cuil', label: 'CUIL' },
             { key: 'sit', label: 'Situación', kind: 'badge', order: ['Sin consultar', 'Situación 1', 'Situación 2', 'Situación 3', 'Situación 4', 'Situación 5'] },
+            { key: 'deuda', label: 'Deuda total', kind: 'money', align: 'r' },
             { key: 'entidades', label: 'Entidades', kind: 'num', align: 'r' },
-            { key: 'score', label: 'Score interno', kind: 'num', align: 'r', amount: true },
-            { key: 'obs', label: 'Observaciones', muted: true },
-            { key: 'consulta', label: 'Última consulta', kind: 'date' },
+            { key: 'score', label: 'Score interno', kind: 'num', align: 'r' },
+            { key: 'consultas', label: 'Consultas', kind: 'num', align: 'r' },
+            { key: 'ultima', label: 'Última consulta', kind: 'date' },
+            { key: 'acciones', label: 'Acciones', kind: 'actions', align: 'r' },
           ],
           summary: { noun: 'clientes consultados' },
         }}

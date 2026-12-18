@@ -1,4 +1,5 @@
 import { isValidBankAlias, normalizeBankAlias } from '@/lib/finance'
+import { getContingency } from '@/lib/ops-flags'
 
 const API_KEY = process.env.ARGENAPI_API_KEY ?? ''
 const BASE_URL = (process.env.ARGENAPI_BASE_URL ?? 'https://www.argenapi.com/api/v1').replace(/\/$/, '')
@@ -187,6 +188,10 @@ async function lookup(identifier: string, type: 'cbu' | 'alias'): Promise<ArgenA
       status: 'missing_key',
       message: 'ARGENAPI_API_KEY no configurada en el servidor',
     }
+  }
+  // Contingencia encendida por un operador: no se consulta (no se gasta saldo ni se envían datos); queda pendiente de validación manual.
+  if ((await getContingency()).bank) {
+    return { ok: false, status: 'quota_exceeded', message: 'Validación automática en contingencia: se valida manualmente' }
   }
   const url = `${BASE_URL}/lookup`
   try {

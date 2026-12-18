@@ -42,6 +42,10 @@ import { assertKey6 } from '@/lib/key6-store'
 import { listEvidence, readEvidenceVerified } from '@/lib/evidence'
 import { ocrMergeSql } from '@/lib/kyc-ocr-merge'
 import { CBU_REASON_TEXT, validateCbuOffline } from '@/lib/cbu'
+import { CONTINGENCY_LABEL, isContingencyFlag, setContingency } from '@/lib/ops-flags'
+import { notifyKycManual } from '@/lib/notify-email'
+import { getBankProofMeta } from '@/lib/bank-proof'
+import { allInstallmentsAlreadyPaid } from '@/lib/payments/transfer-guard'
 import { key6Record, evaluateKey6 } from '@/lib/key6'
 import { assertLoanInputs, computeFrenchAmortization } from '@/lib/finance'
 import { ensureLoanContract, notifyContractReady, requireAcceptedContract } from '@/lib/legal/expediente'
@@ -71,6 +75,7 @@ export type DeskMutateAction =
   | 'decideKyc'
   | 'verifyBankManual'
   | 'moveKycToManual'
+  | 'setContingency'
   | 'markDisbursed'
   | 'failDisbursement'
   | 'retryDisbursement'
@@ -332,6 +337,7 @@ export async function deskMutate(
           })
           .where(eq(kycVerification.id, kycId))
         await db.update(profile).set({ kycStatus: 'pending', updatedAt: now }).where(eq(profile.userId, acc.userId))
+        await notifyKycManual({ userId: acc.userId })
         await recordAudit({
           actorUserId: adminUserId,
           action: 'KYC_MOVED_TO_MANUAL',
@@ -340,6 +346,26 @@ export async function deskMutate(
           targetUserId: acc.userId,
           summary: note,
           changes: { from: acc.provider, to: 'manual_review' },
+        })
+        return ok()
+      }
+
+      case 'setContingency': {
+        // Interruptor global: con Didit o ArgenAPI sin saldo/caídos, se deja de consultarlos y todo pasa a validación manual.
+        const flag = payload.flag
+        const note = String(payload.note || '').trim().slice(0, 300)
+        if (!isContingencyFlag(flag)) return fail('Servicio inválido')
+        if (payload.on !== 'on' && payload.on !== 'off') return fail('Estado inválido')
+        if (note.length < 8) return fail('Indicá el motivo (mínimo 8 caracteres).')
+        const on = payload.on === 'on'
+        await setContingency(flag, on, adminUserId)
+        await recordAudit({
+          actorUserId: adminUserId,
+          action: on ? 'CONTINGENCY_ON' : 'CONTINGENCY_OFF',
+          entityType: 'ops_flag',
+          entityId: flag,
+          summary: `${CONTINGENCY_LABEL[flag]}: ${on ? 'contingencia activada' : 'contingencia desactivada'} · ${note}`,
+          severity: 'warning',
         })
         return ok()
       }
@@ -353,6 +379,9 @@ export async function deskMutate(
         if (note.length < 8) return fail('Anotá la referencia del comprobante y qué controlaste (mínimo 8 caracteres).')
         const [acc] = await db.select().from(bankAccount).where(eq(bankAccount.id, bankAccountId)).limit(1)
         if (!acc) return fail('Cuenta no encontrada')
+        const proofId = String(payload.proofId || '')
+        const proof = proofId ? await getBankProofMeta(proofId) : null
+        if (!proof || proof.bankAccountId !== acc.id || proof.userId !== acc.userId) return fail('Adjuntá el comprobante bancario de esta cuenta.')
         const number = acc.cbu || acc.cvu
         if (!number) return fail('La cuenta no tiene CBU ni CVU cargado: no se puede validar a mano solo con el alias.')
         const offline = validateCbuOffline(number)
@@ -367,7 +396,7 @@ export async function deskMutate(
         }
         const now = new Date()
         const prev = acc.verificationData && typeof acc.verificationData === 'object' ? (acc.verificationData as Record<string, any>) : {}
-        const manual = { at: now.toISOString(), by: adminUserId, note, checks: { cbuDigits: true, holderCuilMatchesClient: true, bankReceiptSeen: true }, offline }
+        const manual = { at: now.toISOString(), by: adminUserId, note, checks: { cbuDigits: true, holderCuilMatchesClient: true, bankReceiptSeen: true }, proof: { id: proof.id, sha256: proof.sha256, mime: proof.mime }, offline }
         await db
           .update(bankAccount)
           .set({
@@ -379,7 +408,7 @@ export async function deskMutate(
             verificationData: {
               ...prev,
               manual,
-              attempts: [...(Array.isArray(prev.attempts) ? prev.attempts : []).slice(-9), { at: now.toISOString(), method: 'manual_review', ok: true, by: adminUserId, message: note }],
+              attempts: [...(Array.isArray(prev.attempts) ? prev.attempts : []).slice(-9), { at: now.toISOString(), method: 'manual_review', ok: true, by: adminUserId, message: note, proofId: proof.id }],
             } as any,
           })
           .where(eq(bankAccount.id, bankAccountId))
@@ -630,6 +659,10 @@ export async function deskMutate(
           const next = insts.find((i) => i.status === 'pending' || i.status === 'overdue')
           if (!next) return fail('Sin cuotas pendientes')
           ids = [next.id]
+        }
+        const currentStatuses = await db.select({ status: installment.status }).from(installment).where(inArray(installment.id, ids))
+        if (allInstallmentsAlreadyPaid(currentStatuses.map((r) => r.status))) {
+          return fail('Las cuotas de esta transferencia ya están pagadas por otro pago. Rechazala como duplicada para no registrar la cobranza dos veces.')
         }
         for (const iid of ids) {
           const [inst] = await db.select().from(installment).where(eq(installment.id, iid)).limit(1)

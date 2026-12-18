@@ -13,6 +13,8 @@ export type LegajoEntry = {
   status: 'ok' | 'pending' | 'rejected' | 'warn'
   detail: string
   by: string | null
+  /** Comprobante bancario adjunto (solo validaciones manuales de cuenta). */
+  proofId?: string | null
 }
 
 type Json = Record<string, any>
@@ -121,6 +123,7 @@ export function buildLegajo(input: LegajoInput): LegajoEntry[] {
         status: t.ok ? 'ok' : 'rejected',
         detail: `${maskAcc(a)}${t.message ? ` · ${String(t.message).slice(0, 160)}` : ''}${!t.ok && !manual && t.status ? ` (${t.status})` : ''}`,
         by: manual ? name(typeof t.by === 'string' ? t.by : a.verifiedBy) : null,
+        proofId: manual && typeof t.proofId === 'string' ? t.proofId : null,
       })
     })
     if (attempts.length === 0 && a.verificationMethod) {

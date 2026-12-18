@@ -72,6 +72,7 @@ export default async function ClienteDetail({ params }: { params: Promise<{ id: 
     estado: badge(LEG_STATUS[e.status][0], LEG_STATUS[e.status][1]),
     detalle: e.detail,
     por: e.by ?? '—',
+    comprobante: e.proofId ? { text: 'Ver comprobante', href: `/api/admin/bank-proof/${encodeURIComponent(e.proofId)}` } : '—',
   }))
   const bcra = bcraByClient(state).get(id)
   const apps: GridRow[] = state.applications
@@ -172,6 +173,7 @@ export default async function ClienteDetail({ params }: { params: Promise<{ id: 
             { key: 'estado', label: 'Resultado', kind: 'badge' },
             { key: 'detalle', label: 'Detalle' },
             { key: 'por', label: 'Operador' },
+            { key: 'comprobante', label: 'Comprobante', kind: 'link' },
           ],
         }}
       />
@@ -243,6 +245,7 @@ export default async function ClienteDetail({ params }: { params: Promise<{ id: 
                             confirmLabel: 'Validar cuenta',
                             success: 'Cuenta validada manualmente.',
                             field: { name: 'note', label: 'Referencia del comprobante y qué controlaste', required: true, minLength: 8 },
+                            upload: { label: 'Comprobante bancario', endpoint: '/api/admin/bank-proof', accept: 'image/jpeg,image/png,image/webp,application/pdf', extra: { bankAccountId: a.id }, payloadKey: 'proofId' },
                             choice: { name: 'confirm', label: 'Confirmación', options: [{ value: 'ok', label: 'Controlé el comprobante: titular y CUIL coinciden' }] },
                           }}
                         />

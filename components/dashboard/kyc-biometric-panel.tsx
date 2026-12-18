@@ -167,7 +167,7 @@ export function KYCBiometricPanel({
             <p className="text-sm text-muted-foreground">Comprobando Didit…</p>
           ) : !diditConfigured ? (
             <p className="text-sm text-destructive">
-              Didit no está configurado. Falta DIDIT_API_KEY en el proceso de Next. Reiniciá `next dev`.
+              La verificación automática de identidad no está disponible por el momento. Si ya iniciaste el alta, el equipo puede revisar tu identidad con documentos.
             </p>
           ) : approved ? (
             <p className="text-sm text-emerald-700 dark:text-emerald-400">
