@@ -2,6 +2,7 @@
 
 import { BrandMark } from '@/components/brand-mark'
 import Link from 'next/link'
+import { useTheme as useNextTheme } from 'next-themes'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Icon, type IconName } from '@/components/uc/icons'
@@ -26,6 +27,8 @@ type Props = {
   bottomNav?: BottomItem[]
   /** Inicio del panel: la marca lleva acá, nunca al sitio público (el panel está aislado). */
   homeHref: string
+  /** 'admin': tema OfficeBank (menú lateral fijo en escritorio, paleta corporativa). Sin valor: panel del cliente. */
+  variant?: 'admin'
   children: ReactNode
 }
 
@@ -62,11 +65,13 @@ function matchScore(pathname: string, route: string) {
   return 0
 }
 
-export function UcShell({ menu, area, user, today, bottomNav, homeHref, children }: Props) {
+export function UcShell({ menu, area, user, today, bottomNav, homeHref, variant, children }: Props) {
   const pathname = usePathname()
   const router = useRouter()
   const isDrawer = useIsDrawer()
   const theme = useTheme()
+  const { setTheme } = useNextTheme()
+  const pinned = variant === 'admin' && !isDrawer
 
   const sidebarRef = useRef<HTMLElement>(null)
   const userRef = useRef<HTMLDivElement>(null)
@@ -142,18 +147,15 @@ export function UcShell({ menu, area, user, today, bottomNav, homeHref, children
 
   /** Al dejar de usar el menú lateral (escritorio), los submenús se pliegan. */
   const collapseRail = () => {
+    if (pinned) return // menú fijo: ni se pliega ni cierra los submenús al salir el mouse
     setOpen(false)
     setExpanded((prev) => (prev.size ? new Set() : prev))
   }
 
   function toggleTheme() {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    document.documentElement.setAttribute('data-theme', next)
-    try {
-      localStorage.setItem('uc-theme', next)
-    } catch {
-      // modo privado: el tema solo dura esta visita
-    }
+    // El tema lo gobierna next-themes (clase .dark + su propio guardado): cambiarlo solo en <html data-theme> se perdía al
+    // recargar, porque al cargar se volvía a calcular desde el tema del sistema. El proveedor sincroniza data-theme.
+    setTheme(theme === 'dark' ? 'light' : 'dark')
   }
 
   function logout() {
@@ -167,13 +169,13 @@ export function UcShell({ menu, area, user, today, bottomNav, homeHref, children
     })
   }
 
-  const sidebarOpen = isDrawer ? true : open
+  const sidebarOpen = isDrawer ? true : pinned ? true : open
   const crumbs = active
     ? [...(active.group.children ? [active.group.label] : []), ...(active.label === active.group.label && active.group.children ? [] : [active.label])]
     : []
 
   return (
-    <div className={`uc ${bottomNav ? 'uc-has-bottom-nav' : ''}`}>
+    <div className={`uc ${variant === 'admin' ? 'uc-admin' : ''} ${bottomNav ? 'uc-has-bottom-nav' : ''}`}>
       <aside
         id="uc-sidebar"
         ref={sidebarRef}

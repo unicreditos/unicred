@@ -91,6 +91,9 @@ export function Callout({
 export type KpiProps = {
   href: string
   label: string
+  /** Ícono del indicador (tema OfficeBank del admin; en el resto de los paneles no se muestra). */
+  icon?: IconName
+  tone?: Tone
   value: ReactNode
   money?: boolean
   amount?: ReactNode
@@ -114,6 +117,11 @@ export function KpiGrid({ items }: { items: KpiProps[] }) {
         >
           <div className="uc-kpi-head">
             <span className="uc-kpi-label">{k.label}</span>
+            {k.icon ? (
+              <span className={cx('uc-kpi-ico', `uc-${k.tone ?? 'info'}`)} aria-hidden="true">
+                <Icon name={k.icon} size="sm" />
+              </span>
+            ) : null}
           </div>
           <div className={cx('uc-kpi-value uc-num', k.money && 'uc-money')}>{k.value}</div>
           {k.amount != null ? (

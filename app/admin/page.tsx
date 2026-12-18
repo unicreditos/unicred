@@ -80,6 +80,13 @@ export default async function AdminHome({
   const kycOpen = state.kyc.filter((k) => k.status === 'pending' || k.status === 'in_review').length
   const pct = (n: number) => (late.length ? ((n / late.length) * 100).toFixed(1) : '0')
 
+  // Resumen ejecutivo: todo sale de la cartera que ya se lee; si no hay base, no se inventa nada.
+  const placed = sum(active, (c) => c.amount)
+  const overdue = sum(state.collections, (c) => c.overdueAmount)
+  const moraIndex = placed > 0 ? (overdue / placed) * 100 : 0
+  const avgTicket = active.length ? placed / active.length : 0
+  const pctText = (n: number) => `${n.toFixed(1).replace('.', ',')} %`
+
   // Actividad reciente de cartera (pagos acreditados y solicitudes)
   const recentPayments = state.payments
     .slice(0, 6)
@@ -99,23 +106,63 @@ export default async function AdminHome({
   return (
     <>
       <PageHead
-        title="Centro de Control · Backoffice"
+        title="Centro de Control"
         description={`Cartera activa y operaciones al ${fdatetime(now)} h`}
-        actions={
-          <div className="uc-cta-row" style={{ gap: 10 }}>
-            <ButtonLink href="/admin/panel-control">Panel Ejecutivo</ButtonLink>
-            <ButtonLink href="/admin/clientes/planilla">Planilla de clientes</ButtonLink>
-            <ButtonLink href="/admin/finanzas/resumen">Balance y tesorería</ButtonLink>
-            <ButtonLink primary href="/admin/originacion/solicitudes">Ver solicitudes</ButtonLink>
-          </div>
-        }
       />
+
+      <section className="ob-hero" aria-label="Resumen ejecutivo de la cartera">
+        <div>
+          <span className="ob-eyebrow">
+            <i /> Cartera colocada
+          </span>
+          <div className="ob-hero-amount uc-num">{money(placed)}</div>
+          <p className="ob-hero-sub">
+            <span className="uc-num">{fmtInt(active.length)}</span> préstamos vigentes ·{' '}
+            <b className="uc-num">+{last30}</b> otorgados en los últimos 30 días
+          </p>
+          <div className="ob-hero-actions">
+            <Link className="ob-btn ob-solid" href="/admin/originacion/solicitudes">
+              <Icon name="origin" size="sm" /> Ver solicitudes
+            </Link>
+            <Link className="ob-btn" href="/admin/panel-control">
+              <Icon name="chart" size="sm" /> Panel ejecutivo
+            </Link>
+            <Link className="ob-btn" href="/admin/finanzas/resumen">
+              <Icon name="bank" size="sm" /> Balance y tesorería
+            </Link>
+            <Link className="ob-btn" href="/admin/clientes/planilla">
+              <Icon name="users" size="sm" /> Planilla de clientes
+            </Link>
+          </div>
+        </div>
+        <dl className="ob-hero-stats">
+          <div>
+            <dt>Índice de mora</dt>
+            <dd className="uc-num">{pctText(moraIndex)}</dd>
+            <small>
+              {money(overdue)} vencido sobre lo colocado
+            </small>
+          </div>
+          <div>
+            <dt>Ticket promedio</dt>
+            <dd className="uc-num">{money(avgTicket)}</dd>
+            <small>por préstamo vigente</small>
+          </div>
+          <div>
+            <dt>Aprobación</dt>
+            <dd className="uc-num">{summaryMetrics.approvalRate} %</dd>
+            <small>{activeRange.label}</small>
+          </div>
+        </dl>
+      </section>
 
       <KpiGrid
         items={[
           {
             href: '/admin/creditos/otorgados',
             label: 'Préstamos vigentes',
+            icon: 'credit',
+            tone: 'info',
             value: fmtInt(active.length),
             amount: money(sum(active, (c) => c.amount)),
             amountLabel: 'importe total colocado',
@@ -128,6 +175,8 @@ export default async function AdminHome({
           {
             href: '/admin/originacion/solicitudes',
             label: 'Solicitudes en revisión',
+            icon: 'origin',
+            tone: 'warning',
             value: pending.length,
             amount: money(sum(pending, (a) => a.amount)),
             amountLabel: 'solicitado en cartera',
@@ -140,6 +189,8 @@ export default async function AdminHome({
           {
             href: '/admin/originacion/solicitudes',
             label: 'Solicitudes procesadas',
+            icon: 'check',
+            tone: 'success',
             value: fmtInt(summaryMetrics.totalProcessed),
             amount: money(summaryMetrics.totalDisbursed),
             amountLabel: initialPreset === 'current_month' ? 'desembolsado este mes' : `desembolsado (${activeRange.label})`,
@@ -154,6 +205,8 @@ export default async function AdminHome({
           {
             href: '/admin/cobranzas/mora',
             label: 'Cartera en mora',
+            icon: 'activity',
+            tone: 'danger',
             value: late.length,
             amount: money(sum(state.collections, (c) => c.overdueAmount)),
             amountLabel: 'vencido a recuperar',
@@ -177,6 +230,8 @@ export default async function AdminHome({
           {
             href: '/admin/creditos/desembolso',
             label: 'Desembolsos pendientes',
+            icon: 'bank',
+            tone: 'neutral',
             money: true,
             value: money(sum(queued, (d) => d.amount)),
             amount: `${queued.length} créditos`,
@@ -190,26 +245,20 @@ export default async function AdminHome({
         ]}
       />
 
-      <div className="bg-linear-to-r from-slate-900 via-slate-800 to-emerald-950 p-5 rounded-xl text-white flex flex-wrap items-center justify-between gap-4 shadow-xs border border-slate-700 my-4">
-        <div className="space-y-1">
-          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            Panel Ejecutivo de cartera
-          </div>
-          <h3 className="text-base font-bold text-white tracking-tight">
-            Visualización avanzada de métricas clave en tiempo real
-          </h3>
-          <p className="text-xs text-slate-300 max-w-2xl">
-            Gráficos interactivos de volumen de préstamos colocados por mes, tasa de morosidad en tiempo real, distribución de cartera por comercio y sección de Alertas Críticas (&gt;15% mora) con mapa de calor.
+      <div className="ob-banner">
+        <div>
+          <span className="ob-tag">
+            <i /> Panel ejecutivo
+          </span>
+          <h3>Métricas clave de la cartera</h3>
+          <p>
+            Volumen colocado por mes, morosidad, distribución por comercio y alertas críticas (más de 15 % de mora)
+            con mapa de calor.
           </p>
         </div>
-        <Link
-          href="/admin/panel-control"
-          className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-all shadow-md"
-        >
-          <Icon name="chart" size="xs" />
-          Abrir Panel Ejecutivo &rarr;
-        </Link>
+        <ButtonLink primary href="/admin/panel-control">
+          <Icon name="chart" size="sm" /> Abrir panel ejecutivo
+        </ButtonLink>
       </div>
 
       <AdminSummaryCard
@@ -294,13 +343,7 @@ export default async function AdminHome({
       </Grid>
 
       <SectionTitle title="Accesos directos de gestión" aside="Navegación rápida por módulo" />
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: 14,
-        }}
-      >
+      <div className="ob-shortcuts">
         {[
           { title: 'Originación', desc: `${state.applications.length} solicitudes`, href: '/admin/originacion/solicitudes', icon: 'origin' as const },
           { title: 'Aprobaciones', desc: `${pending.length} pendientes`, href: '/admin/originacion/aprobaciones', icon: 'check' as const },
@@ -312,25 +355,15 @@ export default async function AdminHome({
           { title: 'Planilla Clientes', desc: `${state.clients.length} usuarios`, href: '/admin/clientes/planilla', icon: 'users' as const },
           { title: 'Auditoría Legal', desc: 'Registro inmutable', href: '/admin/sistema/auditoria', icon: 'lock' as const },
         ].map((item) => (
-          <Link
-            key={item.title}
-            href={item.href}
-            className="uc-card"
-            style={{
-              padding: '16px 18px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 4,
-              transition: 'transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <b style={{ color: 'var(--uc-text)', fontSize: 14 }}>{item.title}</b>
-              <Icon name={item.icon} size="xs" style={{ color: 'var(--uc-accent)' }} />
-            </div>
-            <span className="uc-num" style={{ fontSize: 12, color: 'var(--uc-text-muted)' }}>
-              {item.desc}
+          <Link key={item.title} href={item.href} className="ob-shortcut">
+            <span className="ob-ico">
+              <Icon name={item.icon} size="sm" />
             </span>
+            <span>
+              <b>{item.title}</b>
+              <small className="uc-num">{item.desc}</small>
+            </span>
+            <Icon name="right" size="xs" className="ob-go" />
           </Link>
         ))}
       </div>

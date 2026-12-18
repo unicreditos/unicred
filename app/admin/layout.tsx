@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
 import '../uc.css'
+import './officebank.css'
 import { UcShell } from '@/components/uc/shell'
 import { loadDesk, loadDeskChrome } from '@/lib/admin-desk/load'
 import { adminMenu } from '@/lib/uc/admin'
@@ -24,6 +25,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       today={longDate()}
       user={{ name: operator.name, detail: roleLabel, email: operator.email }}
       homeHref="/admin"
+      variant="admin"
     >
       {degraded ? (
         <p className="uc-note" role="alert">
