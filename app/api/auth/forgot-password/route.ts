@@ -1,5 +1,5 @@
 import { auth } from '@/lib/auth'
-import { mobileJson, mobileOptions } from '@/lib/mobile/cors'
+import { mobileErrorJson, mobileJson, mobileOptions } from '@/lib/mobile/cors'
 import { mobileClientKey } from '@/lib/mobile/auth'
 import { consumeRateLimit } from '@/lib/rate-limit'
 import { isEmailConfigured } from '@/lib/email'
@@ -45,6 +45,6 @@ export async function POST(req: Request) {
       message: 'Si el email existe, recibirás instrucciones para recuperar tu contraseña.',
     })
   } catch (err) {
-    return mobileJson(req, { message: (err as Error).message }, { status: 500 })
+    return mobileErrorJson(req, err)
   }
 }

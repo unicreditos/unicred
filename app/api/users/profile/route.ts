@@ -1,5 +1,5 @@
 import { requireMobileUserId } from '@/lib/mobile/auth'
-import { mobileJson, mobileOptions } from '@/lib/mobile/cors'
+import { mobileErrorJson, mobileJson, mobileOptions } from '@/lib/mobile/cors'
 import { mobileFullProfile, mobileUpdateProfile } from '@/lib/mobile/ops'
 
 export const runtime = 'nodejs'
@@ -24,6 +24,6 @@ export async function PUT(req: Request) {
     const body = await req.json().catch(() => ({}))
     return mobileJson(req, await mobileUpdateProfile(userId, body as Record<string, unknown>))
   } catch (err) {
-    return mobileJson(req, { message: (err as Error).message }, { status: 400 })
+    return mobileErrorJson(req, err)
   }
 }

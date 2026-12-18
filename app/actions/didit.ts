@@ -1,6 +1,7 @@
 'use server'
 
 import { recordAudit } from '@/lib/audit'
+import { mobileErrorPayload } from '@/lib/mobile/errors'
 import { cookies } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { eq, desc } from 'drizzle-orm'
@@ -96,7 +97,7 @@ export async function startDiditVerification(input?: {
     metadata: { source: 'dashboard' },
     })
   } catch (err) {
-    return { ok: false as const, error: (err as Error).message || 'No se pudo abrir la verificación Didit.' }
+    return { ok: false as const, error: mobileErrorPayload(err).message }
   }
 
   await upsertDiditSessionRow({
@@ -170,7 +171,7 @@ export async function startDiditSignupVerification(input: {
     metadata: { source: 'signup' },
     })
   } catch (err) {
-    return { ok: false as const, error: (err as Error).message || 'No se pudo abrir la verificación Didit.' }
+    return { ok: false as const, error: mobileErrorPayload(err).message }
   }
 
   await upsertDiditSessionRow({

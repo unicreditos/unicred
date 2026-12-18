@@ -1,4 +1,5 @@
 import { deleteMerchantDocumentFile, saveMerchantDocumentFile } from '@/lib/merchant-documents'
+import { consumeRateLimit } from '@/lib/rate-limit'
 import { getSession } from '@/lib/session'
 import { NextResponse } from 'next/server'
 
@@ -23,6 +24,12 @@ export async function POST(request: Request) {
   const session = await getSession()
   if (!session?.user?.id) {
     return NextResponse.json({ ok: false, error: 'Ingresá para adjuntar documentos.' }, { status: 401 })
+  }
+  // Cada carga se guarda completa en la base: sin tope, una cuenta podía llenarla.
+  const gate = await consumeRateLimit(`merchant-doc-upload:${session.user.id}`, 20, 60 * 60 * 1000)
+  if (!gate.ok) return NextResponse.json({ ok: false, error: 'Alcanzaste el límite de cargas. Intentá más tarde.' }, { status: 429 })
+  if (Number(request.headers.get('content-length') || 0) > 6 * 1024 * 1024) {
+    return NextResponse.json({ ok: false, error: 'La solicitud supera el tamaño permitido.' }, { status: 413 })
   }
   const form = await request.formData()
   const type = String(form.get('type') ?? '')

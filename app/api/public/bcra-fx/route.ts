@@ -13,6 +13,7 @@ export async function GET() {
       },
     })
   } catch (err) {
+    console.error('[bcra-fx] error:', err instanceof Error ? err.message : err)
     return NextResponse.json(
       {
         updatedAt: new Date().toISOString(),
@@ -20,7 +21,7 @@ export async function GET() {
         fx: [],
         indicators: [],
         ticker: 'Cotizaciones BCRA',
-        error: (err as Error).message,
+        error: 'Cotizaciones no disponibles por el momento.',
       },
       { status: 503 },
     )

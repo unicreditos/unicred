@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { normalizeDeclaredMime, sniffMime } from '@/lib/file-sniff'
 import { arcaConfigured, lookupPersonaByCuit } from '@/lib/arca/padron'
 import { diditApprovedForUser } from '@/lib/didit'
 import { db } from '@/lib/db'
@@ -80,6 +81,12 @@ export async function saveMerchantDocumentFile(input: {
   mime: string
   bytes: Buffer
 }) {
+  // El tipo lo manda el navegador: se contrasta con los bytes reales y se guarda el tipo REAL.
+  const real = sniffMime(input.bytes)
+  if (!real || real !== normalizeDeclaredMime(input.mime)) {
+    return { ok: false as const, error: 'El contenido del archivo no coincide con su tipo. Subí un PDF, JPG, PNG o WEBP válido.' }
+  }
+  input = { ...input, mime: real }
   const check = validateMerchantUpload({ mime: input.mime, size: input.bytes.length, type: input.type })
   if (!check.ok) return check
 

@@ -17,6 +17,8 @@ Estado al 2026-12-18, rama `mejoras/auditoria-2026-12`. Origen: auditoría de ca
 | Subidas móviles | Se verifica la firma real del archivo (PDF/JPG/PNG/WEBP), base64, tamaño y tope de archivos pendientes | `lib/mobile/upload-check.ts` |
 | Registro móvil | Formato de email, topes de largo, lista de claves obvias | `lib/mobile/signup-check.ts` |
 | CORS móvil | En producción solo dominios propios; localhost y `exp://` solo en desarrollo | `lib/mobile/origins.ts` |
+| Subidas web | Comprobantes de pago y documentos del comercio se contrastan con los bytes reales (PDF/JPG/PNG/WEBP) y se guarda el tipo real; la ruta de documentos del comercio suma límite de cargas y tope de tamaño | `lib/file-sniff.ts`, `lib/proof-storage.ts`, `lib/merchant-documents.ts`, `app/api/merchant/documents/route.ts` |
+| Errores web | Rutas públicas, de pagos, billetera, perfil y Didit ya no devuelven al navegador mensajes técnicos de proveedores o de la base | `app/api/public/bcra-fx`, `app/api/payments/mp-process`, `app/actions/didit.ts` y otras |
 | Cadena de suministro | Dependabot semanal (bun y GitHub Actions) | `.github/dependabot.yml` |
 
 ## Ajustes de Vercel (se hacen en el panel, no en el código)

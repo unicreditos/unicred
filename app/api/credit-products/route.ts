@@ -1,4 +1,4 @@
-import { mobileJson, mobileOptions } from '@/lib/mobile/cors'
+import { mobileErrorJson, mobileJson, mobileOptions } from '@/lib/mobile/cors'
 import { mobileCreditProducts } from '@/lib/mobile/data'
 
 export const runtime = 'nodejs'
@@ -13,6 +13,6 @@ export async function GET(req: Request) {
     const data = await mobileCreditProducts()
     return mobileJson(req, data)
   } catch (err) {
-    return mobileJson(req, { message: (err as Error).message }, { status: 500 })
+    return mobileErrorJson(req, err)
   }
 }

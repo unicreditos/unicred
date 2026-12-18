@@ -1,3 +1,4 @@
+import { mobileErrorPayload } from '@/lib/mobile/errors'
 import { NextResponse } from 'next/server'
 import { listQueuedPayouts, markTreasuryPayoutExecuted } from '@/lib/payments/wallet'
 import { requireAdmin } from '@/lib/session'
@@ -31,6 +32,6 @@ export async function POST(req: Request) {
     revalidatePath('/dashboard')
     return NextResponse.json({ ok: true, already: result.already })
   } catch (err) {
-    return NextResponse.json({ ok: false, error: (err as Error).message }, { status: 400 })
+    return NextResponse.json({ ok: false, error: mobileErrorPayload(err).message }, { status: 400 })
   }
 }

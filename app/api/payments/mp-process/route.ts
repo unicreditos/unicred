@@ -1,3 +1,4 @@
+import { mobileErrorPayload } from '@/lib/mobile/errors'
 import { checkActionLimit } from '@/lib/action-rate-limit'
 import { createPaymentFromBrick, saveMercadoPagoCustomerCard } from '@/lib/mercadopago'
 import { db } from '@/lib/db'
@@ -118,7 +119,8 @@ export async function POST(req: Request) {
       credited: 0,
     })
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'No se pudo procesar el pago en Mercado Pago.'
+    // Un rechazo del procesador puede traer detalle técnico: se muestra solo si es un mensaje pensado para la persona.
+    const message = mobileErrorPayload(err).message
     return NextResponse.json({ error: message }, { status: 400 })
   }
 }
