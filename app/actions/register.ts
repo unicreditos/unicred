@@ -10,6 +10,7 @@ import { persistBcraConsultation } from '@/lib/bcra-persist'
 import { arcaConfigured, lookupPersonaByCuit } from '@/lib/arca/padron'
 import { snapshotFromIdentity, snapshotFromPersona } from '@/lib/arca/constancia-snapshot'
 import { isValidCuit, normalizeCuit } from '@/lib/bcra'
+import { checkDniCuil } from '@/lib/dni-cuil'
 import { db } from '@/lib/db'
 import { kycVerification, merchant, profile, user } from '@/lib/db/schema'
 import { listDepartments, listLocalities, listProvinces } from '@/lib/geo-ar'
@@ -139,6 +140,11 @@ export async function completeRegistration(input: CompleteRegistrationInput) {
   const dni = String(input.dni ?? '').replace(/\D/g, '')
   if (!/^\d{7,8}$/.test(dni)) {
     return { ok: false as const, error: 'El DNI del titular debe tener 7 u 8 dígitos.' }
+  }
+  // El CUIL lleva el DNI en sus 8 digitos centrales (2 de prefijo antes y 1 verificador al final).
+  const dniCuil = checkDniCuil({ dni, cuil })
+  if (!dniCuil.ok) {
+    return { ok: false as const, error: 'El DNI no coincide con el CUIL. El CUIL lleva el DNI entre el dígito 3 y el 10 (por ejemplo, 20-DNI-dígito verificador).' }
   }
   if (!isAdult(input.birthDate)) {
     return { ok: false as const, error: 'Tenés que ser mayor de 18 años.' }

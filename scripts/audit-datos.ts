@@ -8,6 +8,10 @@ const envFile = argv.includes('--env-file') ? argv[argv.indexOf('--env-file') + 
 
 type Check = { area: string; id: string; title: string; severity: 'alta' | 'media' | 'baja'; sql: string }
 const D = (c: string) => `regexp_replace(coalesce(${c},''),'\\D','','g')`
+/** CUIL de persona: 11 digitos y prefijo 20, 23, 24 o 27. */
+const PERSON_CUIL = (c: string) => `(length(${D(c)})=11 and left(${D(c)},2) in ('20','23','24','27'))`
+/** Los 8 digitos centrales del CUIL (el DNI), sin ceros a la izquierda. */
+const DNI_OF = (c: string) => `ltrim(substr(${D(c)},3,8),'0')`
 
 const CHECKS: Check[] = [
   // ---- Identidad
@@ -16,6 +20,10 @@ const CHECKS: Check[] = [
   { area: 'Identidad', id: 'I3', severity: 'alta', title: 'CUIL repetido en perfiles de personas distintas', sql: `select ${D('cuil')} k, count(*) n from profile where ${D('cuil')}<>'' group by 1 having count(*)>1` },
   { area: 'Identidad', id: 'I4', severity: 'alta', title: 'Identidad aprobada sin DNI o sin CUIL en el perfil', sql: `select p."userId" k, 1 n from profile p where p."kycStatus"='approved' and (${D('p.dni')}='' or ${D('p.cuil')}='')` },
   { area: 'Identidad', id: 'I5', severity: 'alta', title: 'Estado de identidad distinto entre perfil y verificación', sql: `select p."userId" k, 1 n from profile p join kyc_verification v on v."userId"=p."userId" where (p."kycStatus"='approved') <> (v.status='approved')` },
+  // Regla DNI<->CUIL: el CUIL de una persona es PP+DNI(8 digitos)+V, asi que el DNI siempre esta en los 8 digitos centrales (nunca al final).
+  { area: 'Identidad', id: 'I13', severity: 'alta', title: 'DNI del perfil distinto del DNI que lleva su CUIL (digitos 3 a 10)', sql: `select p."userId" k, 1 n from profile p where ${PERSON_CUIL('p.cuil')} and ${D('p.dni')}<>'' and ${DNI_OF('p.cuil')}<>ltrim(${D('p.dni')},'0')` },
+  { area: 'Identidad', id: 'I14', severity: 'alta', title: 'DNI leido del documento (verificación) distinto del DNI que lleva el CUIL del perfil', sql: `select p."userId" k, 1 n from profile p join kyc_verification v on v."userId"=p."userId" where ${PERSON_CUIL('p.cuil')} and ${D('v."dniNumber"')}<>'' and ${DNI_OF('p.cuil')}<>ltrim(${D('v."dniNumber"')},'0')` },
+  { area: 'Cuentas', id: 'C2b', severity: 'alta', title: 'DNI del titular de la cuenta distinto del DNI que lleva su propio CUIL', sql: `select b.id k, 1 n from bank_account b where ${PERSON_CUIL('b."holderCuil"')} and ${D('b."holderDocumentNumber"')}<>'' and ${DNI_OF('b."holderCuil"')}<>ltrim(${D('b."holderDocumentNumber"')},'0')` },
   { area: 'Identidad', id: 'I6', severity: 'alta', title: 'DNI del perfil distinto del DNI leído en la verificación', sql: `select p."userId" k, 1 n from profile p join kyc_verification v on v."userId"=p."userId" where ${D('v."dniNumber"')}<>'' and ${D('p.dni')}<>'' and ${D('v."dniNumber"')}<>${D('p.dni')}` },
   { area: 'Identidad', id: 'I7', severity: 'media', title: 'Verificación aprobada sin fotos del DNI o selfie guardadas', sql: `select v."userId" k, 1 n from kyc_verification v where v.status='approved' and (coalesce(v."dniFrontImageUrl",'')='' or coalesce(v."dniBackImageUrl",'')='' or coalesce(v."selfieImageUrl",'')='')` },
   { area: 'Identidad', id: 'I8', severity: 'media', title: 'Verificación de Didit aprobada sin sesión de Didit asociada', sql: `select v."userId" k, 1 n from kyc_verification v where v.status='approved' and v.provider='didit' and coalesce(v."providerReferenceId",'')=''` },

@@ -39,6 +39,7 @@ import { getSession, newId } from '@/lib/session'
 import { hasFreshSecondFactor } from '@/lib/admin-otp'
 import { requireSecondFactorForEvidence } from '@/lib/admin-otp-core'
 import { assertKey6 } from '@/lib/key6-store'
+import { assertIdentityConsistent } from '@/lib/dni-cuil-store'
 import { listEvidence, readEvidenceVerified } from '@/lib/evidence'
 import { ocrMergeSql } from '@/lib/kyc-ocr-merge'
 import { CBU_REASON_TEXT, validateCbuOffline } from '@/lib/cbu'
@@ -260,6 +261,7 @@ export async function deskMutate(
         const [acc] = await db.select().from(kycVerification).where(eq(kycVerification.id, kycId)).limit(1)
         if (!acc) return fail('KYC no encontrado')
         const manual = acc.provider === 'manual_review'
+        if (status === 'approved') await assertIdentityConsistent(acc.userId, 'admin_decideKyc', adminUserId)
         const checks = payload.manualChecks && typeof payload.manualChecks === 'object' ? payload.manualChecks as Record<string, unknown> : {}
         if (status === 'approved' && manual) {
           const sessionId = (await getSession())?.session?.id ?? null

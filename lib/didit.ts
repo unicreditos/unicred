@@ -11,6 +11,7 @@ import { parseDiditCapture, kycMediaBundle } from '@/lib/didit-capture'
 import { persistKycMedia } from '@/lib/didit-media'
 import { key6EnforceExisting, key6Gate, key6InputFromDecision, key6Record } from '@/lib/key6'
 import { loadKey6ForUser, recordKey6Block, roleOfUser } from '@/lib/key6-store'
+import { identityMismatchFor, recordIdentityMismatch, type IdentityMismatch } from '@/lib/dni-cuil-store'
 
 const DIDIT_API = 'https://verification.didit.me'
 const WEBHOOK_MAX_SKEW_SECONDS = 300
@@ -449,6 +450,16 @@ export async function applyDiditDecision(input: {
   if (key6Blocked) {
     await recordKey6Block({ userId, where: 'didit_decision', evaluation: key6Blocked })
   }
+  // Regla DNI<->CUIL: el documento aprobado tiene que ser el de la persona del perfil (el CUIL lleva el DNI en sus 8 digitos centrales).
+  // Si no coincide, no queda aprobada: pasa a revision y se audita sin datos personales.
+  let identityMismatch: IdentityMismatch | null = null
+  if (kycStatus === 'approved') {
+    identityMismatch = await identityMismatchFor(userId, pickDni(resolvedDecision)).catch(() => null)
+    if (identityMismatch) {
+      kycStatus = 'pending'
+      await recordIdentityMismatch({ userId, where: 'didit_decision', mismatch: identityMismatch })
+    }
+  }
 
   const [existing] = await db
     .select()
@@ -483,7 +494,7 @@ export async function applyDiditDecision(input: {
     cuilVerified: kycStatus === 'approved' ? true : existing?.cuilVerified ?? false,
     phoneVerified: featureApproved(decision, 'phone_verifications') || existing?.phoneVerified || false,
     emailVerified: featureApproved(decision, 'email_verifications') || existing?.emailVerified || false,
-    rejectionReason: key6Blocked ? key6Blocked.message : pickRejection(input.status, decision),
+    rejectionReason: key6Blocked ? key6Blocked.message : identityMismatch ? identityMismatch.message : pickRejection(input.status, decision),
     reviewedBy: 'didit',
     reviewedAt: kycStatus === 'approved' || kycStatus === 'rejected' ? now : existing?.reviewedAt ?? null,
     expiresAt: expired ? now : existing?.expiresAt ?? null,

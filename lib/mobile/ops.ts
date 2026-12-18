@@ -34,6 +34,8 @@ import { SERVICE_CATEGORIES, SERVICE_PROVIDERS } from '@/lib/services/catalog'
 import { getRoleForUser, newId } from '@/lib/session'
 import { createDiditSession, diditApprovedForUser, isDiditConfigured } from '@/lib/didit'
 import { assertKey6 } from '@/lib/key6-store'
+import { assertIdentityConsistent } from '@/lib/dni-cuil-store'
+import { checkDniCuil } from '@/lib/dni-cuil'
 import { assertLoanInputs, computeFrenchAmortization, frenchAmortizationSchedule } from '@/lib/finance'
 import { loanPricingFields } from '@/lib/loan-rates'
 import {
@@ -750,6 +752,9 @@ export async function mobileUpdateProfile(
   }
   const nextDni = input.dni != null ? String(input.dni).replace(/\D/g, '') : null
   const nextCuil = input.cuil != null ? String(input.cuil).replace(/\D/g, '') : null
+  // El CUIL lleva el DNI en sus 8 digitos centrales: nunca se guarda un perfil con los dos cruzados.
+  const dniCuil = checkDniCuil({ dni: nextDni ?? prof?.dni, cuil: nextCuil ?? prof?.cuil })
+  if ((nextDni != null || nextCuil != null) && !dniCuil.ok) throw new Error(dniCuil.message ?? 'El DNI no coincide con el CUIL.')
   const identityChanged =
     Boolean(prof) &&
     ((nextDni != null && nextDni !== String(prof?.dni ?? '').replace(/\D/g, '')) ||
@@ -1487,6 +1492,7 @@ export async function mobileAdminSetScore(adminId: string, customerId: string, s
 export async function mobileAdminKycApprove(adminId: string, customerId: string) {
   // Key 6: sin DNI frente, dorso y selfie en archivo (prueba de vida y sesion aprobadas) no se aprueba a un cliente.
   await assertKey6(customerId, 'mobile_admin_kyc_approve', adminId)
+  await assertIdentityConsistent(customerId, 'mobile_admin_kyc_approve', adminId)
   await upsertKycApproved(customerId, 'mobile_admin')
   await recordAudit({
     actorUserId: adminId,
