@@ -12,6 +12,7 @@ import { bankAccount, bcraCheck, kycVerification, user as userTable } from '@/li
 import { DeskActionButton } from '@/components/uc/desk-action'
 import { buildLegajo } from '@/lib/verification-legajo'
 import { CBU_REASON_TEXT, validateCbuOffline } from '@/lib/cbu'
+import { kycHasMedia, kycLight } from '@/lib/kyc-columns'
 
 export const metadata = { title: 'Cliente' }
 
@@ -29,29 +30,26 @@ export default async function ClienteDetail({ params }: { params: Promise<{ id: 
 
   const [media] = await db
     .select({
-      dniFrontImageUrl: kycVerification.dniFrontImageUrl,
-      dniBackImageUrl: kycVerification.dniBackImageUrl,
-      selfieImageUrl: kycVerification.selfieImageUrl,
-      videoUrl: kycVerification.videoUrl,
+      ...kycHasMedia,
       faceMatchScore: kycVerification.faceMatchScore,
     })
     .from(kycVerification)
     .where(eq(kycVerification.userId, id))
     .limit(1)
-  const mediaHref = (kind: 'front' | 'back' | 'selfie' | 'video', stored: string | null | undefined) =>
+  const mediaHref = (kind: 'front' | 'back' | 'selfie' | 'video', stored: boolean | null | undefined) =>
     stored ? `/api/admin/kyc-media/${encodeURIComponent(id)}/${kind}` : null
   const documents = {
     ...client.documents,
-    dniFrontUrl: mediaHref('front', media?.dniFrontImageUrl),
-    dniBackUrl: mediaHref('back', media?.dniBackImageUrl),
-    selfieUrl: mediaHref('selfie', media?.selfieImageUrl),
-    videoUrl: mediaHref('video', media?.videoUrl),
+    dniFrontUrl: mediaHref('front', media?.hasFront),
+    dniBackUrl: mediaHref('back', media?.hasBack),
+    selfieUrl: mediaHref('selfie', media?.hasSelfie),
+    videoUrl: mediaHref('video', media?.hasVideo),
   }
   const faceMatch = media?.faceMatchScore == null ? client.faceMatchScore : Number(media.faceMatchScore)
 
   const name = fullName(client)
   const canReviewKyc = perms.has('kyc.review')
-  const [kycRow] = await db.select().from(kycVerification).where(eq(kycVerification.userId, id)).limit(1)
+  const [kycRow] = await db.select(kycLight).from(kycVerification).where(eq(kycVerification.userId, id)).limit(1)
   const accountRows = await db.select().from(bankAccount).where(eq(bankAccount.userId, id)).orderBy(desc(bankAccount.createdAt))
   const bcraRows = await db.select().from(bcraCheck).where(eq(bcraCheck.userId, id)).orderBy(desc(bcraCheck.createdAt)).limit(10)
   const actorIds = [...new Set([kycRow?.reviewedBy, ...accountRows.map((a) => a.verifiedBy)].filter((v): v is string => !!v))]

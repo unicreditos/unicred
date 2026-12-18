@@ -30,6 +30,7 @@ import { ensureOriginacionSchema } from '@/lib/db/ensure-originacion'
 import { DIDIT_UNAVAILABLE_MESSAGE, diditAvailable } from '@/lib/didit-availability'
 import { eq } from 'drizzle-orm'
 import { cookies, headers } from 'next/headers'
+import { kycLight } from '@/lib/kyc-columns'
 
 async function clientKey() {
   const h = await headers()
@@ -278,7 +279,7 @@ export async function completeRegistration(input: CompleteRegistrationInput) {
 
   await db.update(user).set({ role: accountRole, updatedAt: now }).where(eq(user.id, userId))
 
-  const [existingKyc] = await db.select().from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
+  const [existingKyc] = await db.select(kycLight).from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
   const personSnapshot =
     input.identity && normalizeCuit(input.identity.cuil) === cuil
       ? snapshotFromIdentity(input.identity)

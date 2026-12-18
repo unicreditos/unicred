@@ -9,6 +9,7 @@ import { markDiditWebhookProcessed, processDiditWebhook } from '@/lib/didit'
 import { ocrMergeSql } from '@/lib/kyc-ocr-merge'
 import { releaseWebhookReplay, claimWebhookReplay } from '@/lib/webhook-replay-store'
 import { namesMatch } from '@/lib/registration-preflight-core'
+import { kycLight } from '@/lib/kyc-columns'
 
 /** Un webhook sin procesar pasados estos minutos se considera fallido. */
 export const WEBHOOK_STALE_MINUTES = 5
@@ -165,7 +166,7 @@ export async function refreshArca(userId: string, actorUserId: string) {
   if (!p?.cuil) throw new Error('El cliente no tiene CUIL cargado')
   const persona = await lookupPersonaByCuit(p.cuil)
   if (!persona) throw new Error('El CUIT/CUIL no figura en el padrón ARCA o no respondió')
-  const [k] = await db.select().from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
+  const [k] = await db.select(kycLight).from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
   if (!k) throw new Error('El cliente no tiene verificación de identidad')
   const now = new Date()
   const mismatch = namesMatch(persona.name, u?.name) === 'mismatch'

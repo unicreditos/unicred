@@ -3,6 +3,7 @@ import { eq, sql } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { kycVerification, profile, user as userTable } from '@/lib/db/schema'
 import { recordAudit } from '@/lib/audit'
+import { kycHasMedia } from '@/lib/kyc-columns'
 import {
   Key6IncompleteError,
   key6EnforceExisting,
@@ -32,16 +33,21 @@ async function evidenceKindsOf(userId: string): Promise<string[]> {
 /** Estado de Key 6 guardado de un usuario (solo lectura). */
 export async function loadKey6ForUser(userId: string): Promise<{ role: string | null; gate: Key6Gate; hasRecord: boolean }> {
   const role = await roleOfUser(userId)
-  const [kyc] = await db.select().from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
+  const [kyc] = await db
+    .select({ ocrData: kycVerification.ocrData, ...kycHasMedia })
+    .from(kycVerification)
+    .where(eq(kycVerification.userId, userId))
+    .limit(1)
   const ocr = (kyc?.ocrData as Record<string, unknown> | null) ?? {}
   const didit = (ocr.didit as Record<string, unknown> | undefined) ?? {}
   const input = key6InputFromStored({
     decision: didit.decision ?? null,
     diditStatus: typeof didit.status === 'string' ? didit.status : null,
     columns: {
-      dniFrontImageUrl: kyc?.dniFrontImageUrl,
-      dniBackImageUrl: kyc?.dniBackImageUrl,
-      selfieImageUrl: kyc?.selfieImageUrl,
+      // Solo importa si hay captura (no su contenido): la presencia se calcula en la base.
+      dniFrontImageUrl: kyc?.hasFront ? 'present' : null,
+      dniBackImageUrl: kyc?.hasBack ? 'present' : null,
+      selfieImageUrl: kyc?.hasSelfie ? 'present' : null,
     },
     evidenceKinds: await evidenceKindsOf(userId),
   })

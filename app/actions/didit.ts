@@ -21,6 +21,7 @@ import {
 import { diditPersonExpectedDetails } from '@/lib/didit-expected'
 import { getRoleForUser, getSession, newId, requireUserId } from '@/lib/session'
 import { DIDIT_UNAVAILABLE_MESSAGE, diditAvailable } from '@/lib/didit-availability'
+import { kycLight } from '@/lib/kyc-columns'
 
 export async function getDiditPublicConfig() {
   return { configured: await diditAvailable() }
@@ -111,7 +112,7 @@ export async function startDiditVerification(input?: {
   })
 
   const now = new Date()
-  const [existing] = await db.select().from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
+  const [existing] = await db.select(kycLight).from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
   const reviewing = {
     provider: 'didit',
     providerReferenceId: created.sessionId,

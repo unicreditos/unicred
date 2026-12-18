@@ -7,6 +7,7 @@ import {
 import { db } from '@/lib/db'
 import { kycVerification, merchant, profile } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { kycLight } from '@/lib/kyc-columns'
 
 export async function persistArcaSnapshotForUser(
   userId: string,
@@ -14,7 +15,7 @@ export async function persistArcaSnapshotForUser(
   opts?: { merchant?: boolean },
 ) {
   const now = new Date()
-  const [kyc] = await db.select().from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
+  const [kyc] = await db.select(kycLight).from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
   const prev = (kyc?.ocrData as Record<string, unknown> | null) ?? {}
   if (kyc) {
     await db
@@ -40,7 +41,7 @@ export async function persistArcaSnapshotForUser(
 export async function loadConstanciaForUser(userId: string): Promise<ArcaConstanciaSnapshot | null> {
   const [[shop], [kyc], [prof]] = await Promise.all([
     db.select().from(merchant).where(eq(merchant.userId, userId)).limit(1),
-    db.select().from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1),
+    db.select(kycLight).from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1),
     db.select({ cuil: profile.cuil }).from(profile).where(eq(profile.userId, userId)).limit(1),
   ])
   const fromMerchant = parseConstanciaSnapshot(shop?.afipSnapshot)

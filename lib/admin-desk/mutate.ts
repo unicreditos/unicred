@@ -67,6 +67,7 @@ import {
   DISBURSEMENT_REOPENABLE_STATES,
   canTransitionDisbursement,
 } from '@/lib/disbursement-state'
+import { kycLight } from '@/lib/kyc-columns'
 
 export type DeskMutateAction =
   | 'approveApplication'
@@ -258,7 +259,7 @@ export async function deskMutate(
         const status = payload.status === 'verified' ? 'approved' : 'rejected'
         const notes = String(payload.notes || '').trim().slice(0, 1000)
         if (!kycId) return fail('KYC requerido')
-        const [acc] = await db.select().from(kycVerification).where(eq(kycVerification.id, kycId)).limit(1)
+        const [acc] = await db.select(kycLight).from(kycVerification).where(eq(kycVerification.id, kycId)).limit(1)
         if (!acc) return fail('KYC no encontrado')
         const manual = acc.provider === 'manual_review'
         if (status === 'approved') await assertIdentityConsistent(acc.userId, 'admin_decideKyc', adminUserId)
@@ -323,7 +324,7 @@ export async function deskMutate(
         const note = String(payload.note || '').trim().slice(0, 500)
         if (!kycId) return fail('KYC requerido')
         if (note.length < 8) return fail('Indicá el motivo (mínimo 8 caracteres), por ejemplo: sin saldo en Didit.')
-        const [acc] = await db.select().from(kycVerification).where(eq(kycVerification.id, kycId)).limit(1)
+        const [acc] = await db.select(kycLight).from(kycVerification).where(eq(kycVerification.id, kycId)).limit(1)
         if (!acc) return fail('KYC no encontrado')
         if (acc.provider === 'manual_review') return fail('Esta identidad ya está en revisión manual.')
         if (acc.status === 'approved') return fail('La identidad ya está aprobada.')

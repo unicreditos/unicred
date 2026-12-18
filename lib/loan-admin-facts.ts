@@ -15,10 +15,10 @@ export async function loadKycFacts(userId: string): Promise<KycFacts & { reviewe
       expiresAt: kycVerification.expiresAt,
       updatedAt: kycVerification.updatedAt,
       ocr: kycVerification.ocrData,
-      front: sql<boolean>`coalesce(length(${kycVerification.dniFrontImageUrl}), 0) > 0`,
-      back: sql<boolean>`coalesce(length(${kycVerification.dniBackImageUrl}), 0) > 0`,
-      selfie: sql<boolean>`coalesce(length(${kycVerification.selfieImageUrl}), 0) > 0`,
-      video: sql<boolean>`coalesce(length(${kycVerification.videoUrl}), 0) > 0`,
+      front: sql<boolean>`coalesce(octet_length(${kycVerification.dniFrontImageUrl}), 0) > 0`,
+      back: sql<boolean>`coalesce(octet_length(${kycVerification.dniBackImageUrl}), 0) > 0`,
+      selfie: sql<boolean>`coalesce(octet_length(${kycVerification.selfieImageUrl}), 0) > 0`,
+      video: sql<boolean>`coalesce(octet_length(${kycVerification.videoUrl}), 0) > 0`,
     })
     .from(kycVerification)
     .where(eq(kycVerification.userId, userId))

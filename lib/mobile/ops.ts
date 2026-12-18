@@ -53,6 +53,7 @@ import { getActiveRiskRules } from '@/lib/risk-rules'
 import { createPaymentLinkMP } from '@/lib/mercadopago'
 import { TREASURY_ACCOUNT } from '@/lib/treasury'
 import { isValidCuit, normalizeCuit } from '@/lib/bcra'
+import { kycLight } from '@/lib/kyc-columns'
 
 type OcrBag = Record<string, unknown>
 
@@ -133,7 +134,7 @@ async function readOcr(userId: string): Promise<OcrBag> {
 }
 
 async function writeMobileMeta(userId: string, patch: OcrBag) {
-  const [kyc] = await db.select().from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
+  const [kyc] = await db.select(kycLight).from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
   const previous = ((kyc?.ocrData as OcrBag) || {}) as OcrBag
   const mobile = { ...((previous.mobile as OcrBag) || {}), ...patch }
   const next = { ...previous, mobile }
@@ -838,7 +839,7 @@ export async function mobileListDocuments(userId: string) {
 
 async function upsertKycApproved(userId: string, reason: string) {
   const now = new Date()
-  const [existing] = await db.select().from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
+  const [existing] = await db.select(kycLight).from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
   if (existing) {
     await db
       .update(kycVerification)
@@ -872,7 +873,7 @@ async function upsertKycApproved(userId: string, reason: string) {
  */
 async function upsertKycSubmitted(userId: string, reason: string) {
   const now = new Date()
-  const [existing] = await db.select().from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
+  const [existing] = await db.select(kycLight).from(kycVerification).where(eq(kycVerification.userId, userId)).limit(1)
   if (existing) {
     await db
       .update(kycVerification)
