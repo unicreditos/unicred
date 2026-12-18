@@ -278,7 +278,7 @@ export default async function AdminHome({
           <TodoList
             items={[
               {
-                href: '/admin/originacion/aprobaciones',
+                href: '/admin/originacion/solicitudes',
                 sev: 'var(--uc-warning)',
                 count: pending.length,
                 txt: 'Solicitudes listas para decisión de Finanzas',
@@ -346,7 +346,7 @@ export default async function AdminHome({
       <div className="ob-shortcuts">
         {[
           { title: 'Originación', desc: `${state.applications.length} solicitudes`, href: '/admin/originacion/solicitudes', icon: 'origin' as const },
-          { title: 'Aprobaciones', desc: `${pending.length} pendientes`, href: '/admin/originacion/aprobaciones', icon: 'check' as const },
+          { title: 'Aprobaciones', desc: `${pending.length} pendientes`, href: '/admin/originacion/solicitudes', icon: 'check' as const },
           { title: 'Identidad KYC', desc: `${state.kyc.length} validaciones`, href: '/admin/originacion/kyc', icon: 'user' as const },
           { title: 'Créditos Activos', desc: `${active.length} vigentes`, href: '/admin/creditos/otorgados', icon: 'credit' as const },
           { title: 'Desembolsos', desc: `${queued.length} en cola`, href: '/admin/creditos/desembolso', icon: 'clip' as const },

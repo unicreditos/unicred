@@ -21,7 +21,6 @@ const GROUPS: Group[] = [
       { label: 'Solicitudes', route: '/admin/originacion/solicitudes', perm: 'credits.read' },
       { label: 'Identidad (KYC)', route: '/admin/originacion/kyc', perm: 'kyc.review' },
       { label: 'Documentación', route: '/admin/originacion/documentacion', perm: 'kyc.review' },
-      { label: 'Aprobaciones', route: '/admin/originacion/aprobaciones', perm: 'credits.read' },
       { label: 'BCRA / Riesgo', route: '/admin/originacion/riesgo', perm: 'risk.read' },
       { label: 'Historial BCRA', route: '/admin/originacion/bcra-historial', perm: 'risk.read' },
       { label: 'Padrón ARCA', route: '/admin/originacion/padron-arca', perm: 'kyc.review' },
@@ -35,7 +34,6 @@ const GROUPS: Group[] = [
     children: [
       { label: 'Otorgados', route: '/admin/creditos/otorgados', perm: 'credits.read' },
       { label: 'Todos los cr\u00e9ditos', route: '/admin/creditos/todos', perm: 'credits.read' },
-      { label: 'En revisión', route: '/admin/creditos/revision', perm: 'credits.read' },
       { label: 'Pendientes de desembolso', route: '/admin/creditos/desembolso', perm: 'payments.read' },
       { label: 'Contratos', route: '/admin/creditos/contratos', perm: 'credits.read' },
     ],
