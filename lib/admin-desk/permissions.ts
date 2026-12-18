@@ -13,6 +13,8 @@ export const DESK_ACTION_PERMISSION: Record<DeskMutateAction, PermissionKey> = {
   reopenApplication: 'credits.edit',
   editApplication: 'credits.edit',
   decideKyc: 'kyc.review',
+  verifyBankManual: 'kyc.review',
+  moveKycToManual: 'kyc.review',
   markDisbursed: 'disbursements.credit',
   failDisbursement: 'disbursements.credit',
   retryDisbursement: 'disbursements.credit',

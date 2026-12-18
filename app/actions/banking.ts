@@ -436,6 +436,7 @@ export async function validateBankAccountLive(id: string) {
       status === 'invalid_format' ? 'Formato inválido. El alias no lleva @ (6-20 caracteres: letras, números y punto). CBU/CVU: 22 dígitos.' :
       status === 'missing_key' ? 'Error interno: credencial ArgenAPI no configurada en servidor.' :
       status === 'timeout' ? 'Tiempo de espera agotado consultando BCRA/ArgenAPI. Reintentá en 10s.' :
+      status === 'quota_exceeded' ? 'El servicio de validación bancaria no está disponible por el momento. Tu cuenta queda pendiente y el equipo la valida manualmente.' :
       status === 'bad_request' ? 'Solicitud rechazada por ArgenAPI.' :
       msg || `Rechazado por ArgenAPI (${status}).`
 

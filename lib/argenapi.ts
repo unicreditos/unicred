@@ -11,6 +11,7 @@ export type ArgenAPIStatus =
   | 'timeout'
   | 'api_error'
   | 'missing_key'
+  | 'quota_exceeded'
   | 'bad_request'
 
 export type ArgenAPIResult = {
@@ -89,6 +90,10 @@ export function mapLookupResponse(r: any): ArgenAPIResult {
 
   if (httpStatus === 401 || httpStatus === 403) {
     return { ok: false, status: 'missing_key', message: msg || 'API key inválida', httpStatus, raw: r }
+  }
+  // Sin saldo/créditos (402) o límite de uso (429): es una contingencia del servicio, no un dato inválido. El operador valida a mano.
+  if (httpStatus === 402 || httpStatus === 429) {
+    return { ok: false, status: 'quota_exceeded', message: msg || (httpStatus === 402 ? 'Sin saldo en el servicio de validación' : 'Límite de consultas alcanzado'), httpStatus, raw: r }
   }
   if (httpStatus === 404) {
     return { ok: false, status: 'not_found', message: msg || 'CBU/alias no encontrado', httpStatus, raw: r }

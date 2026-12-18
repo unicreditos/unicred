@@ -41,6 +41,7 @@ import { requireSecondFactorForEvidence } from '@/lib/admin-otp-core'
 import { assertKey6 } from '@/lib/key6-store'
 import { listEvidence, readEvidenceVerified } from '@/lib/evidence'
 import { ocrMergeSql } from '@/lib/kyc-ocr-merge'
+import { CBU_REASON_TEXT, validateCbuOffline } from '@/lib/cbu'
 import { key6Record, evaluateKey6 } from '@/lib/key6'
 import { assertLoanInputs, computeFrenchAmortization } from '@/lib/finance'
 import { ensureLoanContract, notifyContractReady, requireAcceptedContract } from '@/lib/legal/expediente'
@@ -68,6 +69,8 @@ export type DeskMutateAction =
   | 'requestInformation'
   | 'cancelApplication'
   | 'decideKyc'
+  | 'verifyBankManual'
+  | 'moveKycToManual'
   | 'markDisbursed'
   | 'failDisbursement'
   | 'retryDisbursement'
@@ -302,6 +305,92 @@ export async function deskMutate(
           changes: manual
             ? { method: 'manual_document_review', reviewerChecks: status === 'approved' ? { front: true, back: true, face: true, liveness: true } : null }
             : { method: 'didit' },
+        })
+        return ok()
+      }
+
+      case 'moveKycToManual': {
+        // Contingencia: Didit sin saldo o caído. El operador pasa una identidad en curso a revisión documental:
+        // el cliente sube DNI, selfie y video desde su panel y un operador decide con controles y segundo factor.
+        const kycId = String(payload.kycId || '')
+        const note = String(payload.note || '').trim().slice(0, 500)
+        if (!kycId) return fail('KYC requerido')
+        if (note.length < 8) return fail('Indicá el motivo (mínimo 8 caracteres), por ejemplo: sin saldo en Didit.')
+        const [acc] = await db.select().from(kycVerification).where(eq(kycVerification.id, kycId)).limit(1)
+        if (!acc) return fail('KYC no encontrado')
+        if (acc.provider === 'manual_review') return fail('Esta identidad ya está en revisión manual.')
+        if (acc.status === 'approved') return fail('La identidad ya está aprobada.')
+        const now = new Date()
+        await db
+          .update(kycVerification)
+          .set({
+            provider: 'manual_review',
+            status: 'pending',
+            verificationLevel: 'none',
+            ocrData: ocrMergeSql({ manualFallback: { reason: 'operator_contingency', previousProvider: acc.provider, operatorId: adminUserId, note, submittedAt: now.toISOString(), state: 'awaiting_documents' } }),
+            updatedAt: now,
+          })
+          .where(eq(kycVerification.id, kycId))
+        await db.update(profile).set({ kycStatus: 'pending', updatedAt: now }).where(eq(profile.userId, acc.userId))
+        await recordAudit({
+          actorUserId: adminUserId,
+          action: 'KYC_MOVED_TO_MANUAL',
+          entityType: 'kyc_verification',
+          entityId: kycId,
+          targetUserId: acc.userId,
+          summary: note,
+          changes: { from: acc.provider, to: 'manual_review' },
+        })
+        return ok()
+      }
+
+      case 'verifyBankManual': {
+        // Contingencia: ArgenAPI sin saldo o caída. Se valida la cuenta a mano contra un comprobante bancario.
+        const bankAccountId = String(payload.bankAccountId || '')
+        const note = String(payload.note || '').trim().slice(0, 500)
+        if (!bankAccountId) return fail('Cuenta requerida')
+        if (payload.confirm !== 'ok') return fail('Confirmá que controlaste el comprobante bancario.')
+        if (note.length < 8) return fail('Anotá la referencia del comprobante y qué controlaste (mínimo 8 caracteres).')
+        const [acc] = await db.select().from(bankAccount).where(eq(bankAccount.id, bankAccountId)).limit(1)
+        if (!acc) return fail('Cuenta no encontrada')
+        const number = acc.cbu || acc.cvu
+        if (!number) return fail('La cuenta no tiene CBU ni CVU cargado: no se puede validar a mano solo con el alias.')
+        const offline = validateCbuOffline(number)
+        if (!offline.ok) return fail(`El CBU/CVU no pasa el control de dígitos. ${CBU_REASON_TEXT[offline.reason]}`)
+        const [prof] = await db.select({ cuil: profile.cuil }).from(profile).where(eq(profile.userId, acc.userId)).limit(1)
+        const digits = (v: string | null | undefined) => String(v ?? '').replace(/\D/g, '')
+        if (!digits(acc.holderCuil) || !digits(prof?.cuil)) return fail('Falta el CUIL del titular o del cliente: completalo antes de validar.')
+        if (digits(acc.holderCuil) !== digits(prof?.cuil)) return fail('El CUIL del titular no coincide con el del cliente. No se validan a mano cuentas de terceros.')
+        const sessionId = (await getSession())?.session?.id ?? null
+        if (requireSecondFactorForEvidence() && !(await hasFreshSecondFactor(adminUserId, sessionId))) {
+          return fail('Verificá el segundo factor antes de validar una cuenta a mano.')
+        }
+        const now = new Date()
+        const prev = acc.verificationData && typeof acc.verificationData === 'object' ? (acc.verificationData as Record<string, any>) : {}
+        const manual = { at: now.toISOString(), by: adminUserId, note, checks: { cbuDigits: true, holderCuilMatchesClient: true, bankReceiptSeen: true }, offline }
+        await db
+          .update(bankAccount)
+          .set({
+            isVerified: true,
+            verificationMethod: 'manual_review',
+            verifiedAt: now,
+            verifiedBy: adminUserId,
+            updatedAt: now,
+            verificationData: {
+              ...prev,
+              manual,
+              attempts: [...(Array.isArray(prev.attempts) ? prev.attempts : []).slice(-9), { at: now.toISOString(), method: 'manual_review', ok: true, by: adminUserId, message: note }],
+            } as any,
+          })
+          .where(eq(bankAccount.id, bankAccountId))
+        await recordAudit({
+          actorUserId: adminUserId,
+          action: 'BANK_ACCOUNT_MANUAL_VERIFIED',
+          entityType: 'bank_account',
+          entityId: bankAccountId,
+          targetUserId: acc.userId,
+          summary: note,
+          changes: { method: 'manual_review', checks: manual.checks },
         })
         return ok()
       }

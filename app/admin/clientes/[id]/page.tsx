@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { eq } from 'drizzle-orm'
+import { desc, eq, inArray } from 'drizzle-orm'
 import { DataGrid } from '@/components/uc/data-grid'
 import { BackLink, Badge, ButtonLink, Grid, Kv, NoAccess, PageHead, Pad, CardHead, SectionTitle } from '@/components/uc/blocks'
 import { ClientDocumentViewer } from '@/components/admin/client-document-viewer'
@@ -8,7 +8,10 @@ import { auditAdminView, loadDesk } from '@/lib/admin-desk/load'
 import { badge, bcraByClient, fmtDni, fullName, KYC_LABEL, KYC_TONE } from '@/lib/uc/admin'
 import { fdate, money } from '@/lib/uc/format'
 import { db } from '@/lib/db'
-import { kycVerification } from '@/lib/db/schema'
+import { bankAccount, bcraCheck, kycVerification, user as userTable } from '@/lib/db/schema'
+import { DeskActionButton } from '@/components/uc/desk-action'
+import { buildLegajo } from '@/lib/verification-legajo'
+import { CBU_REASON_TEXT, validateCbuOffline } from '@/lib/cbu'
 
 export const metadata = { title: 'Cliente' }
 
@@ -47,6 +50,29 @@ export default async function ClienteDetail({ params }: { params: Promise<{ id: 
   const faceMatch = media?.faceMatchScore == null ? client.faceMatchScore : Number(media.faceMatchScore)
 
   const name = fullName(client)
+  const canReviewKyc = perms.has('kyc.review')
+  const [kycRow] = await db.select().from(kycVerification).where(eq(kycVerification.userId, id)).limit(1)
+  const accountRows = await db.select().from(bankAccount).where(eq(bankAccount.userId, id)).orderBy(desc(bankAccount.createdAt))
+  const bcraRows = await db.select().from(bcraCheck).where(eq(bcraCheck.userId, id)).orderBy(desc(bcraCheck.createdAt)).limit(10)
+  const actorIds = [...new Set([kycRow?.reviewedBy, ...accountRows.map((a) => a.verifiedBy)].filter((v): v is string => !!v))]
+  const actorRows = actorIds.length ? await db.select({ id: userTable.id, name: userTable.name, email: userTable.email }).from(userTable).where(inArray(userTable.id, actorIds)) : []
+  const legajo = buildLegajo({
+    kyc: kycRow ?? null,
+    accounts: accountRows,
+    bcra: bcraRows,
+    names: Object.fromEntries(actorRows.map((a) => [a.id, a.name || a.email || a.id])),
+  })
+  const LEG_STATUS = { ok: ['Correcta', 'success'], pending: ['En curso', 'info'], rejected: ['Fallida', 'danger'], warn: ['Con reparos', 'warning'] } as const
+  const legajoRows: GridRow[] = legajo.map((e) => ({
+    id: e.key,
+    fecha: e.at,
+    area: e.area,
+    metodo: e.method,
+    origen: badge(e.origin, e.origin === 'Manual' ? 'warning' : 'neutral'),
+    estado: badge(LEG_STATUS[e.status][0], LEG_STATUS[e.status][1]),
+    detalle: e.detail,
+    por: e.by ?? '—',
+  }))
   const bcra = bcraByClient(state).get(id)
   const apps: GridRow[] = state.applications
     .filter((a) => a.clientId === id)
@@ -129,6 +155,106 @@ export default async function ClienteDetail({ params }: { params: Promise<{ id: 
           documents={documents}
         />
       </div>
+
+      <SectionTitle title="Legajo de verificaciones" />
+      <DataGrid
+        cfg={{
+          id: 'cli-legajo',
+          rows: legajoRows,
+          toolbar: false,
+          sort: { key: 'fecha', dir: -1 },
+          empty: 'Todavía no hay verificaciones registradas.',
+          columns: [
+            { key: 'fecha', label: 'Fecha', kind: 'datetime' },
+            { key: 'area', label: 'Área' },
+            { key: 'metodo', label: 'Método' },
+            { key: 'origen', label: 'Origen', kind: 'badge' },
+            { key: 'estado', label: 'Resultado', kind: 'badge' },
+            { key: 'detalle', label: 'Detalle' },
+            { key: 'por', label: 'Operador' },
+          ],
+        }}
+      />
+      {canReviewKyc ? (
+        <Pad>
+          <CardHead title="Contingencia: validación manual" />
+          <p className="uc-note" style={{ marginBottom: 12 }}>
+            Si Didit o ArgenAPI no responden o no tienen saldo, la persona no queda bloqueada: la identidad se revisa con documentos y la cuenta
+            se valida contra un comprobante bancario. Todo queda en este legajo y en Auditoría.
+          </p>
+          <Kv
+            rows={[
+              [
+                'Identidad',
+                kycRow ? (
+                  kycRow.provider === 'manual_review' ? (
+                    <span key="id" style={{ display: 'inline-flex', gap: 10, alignItems: 'center' }}>
+                      <Badge tone="warning">Revisión manual</Badge>
+                      {['pending', 'in_review', 'reviewing'].includes(kycRow.status) ? <a href={`/admin/originacion/documentacion/${encodeURIComponent(id)}`}>Revisar documentos</a> : null}
+                    </span>
+                  ) : kycRow.status === 'approved' ? (
+                    <Badge key="id" tone="success">Verificada</Badge>
+                  ) : (
+                    <DeskActionButton
+                      key="id"
+                      spec={{
+                        kind: 'desk',
+                        label: 'Pasar a revisión manual',
+                        action: 'moveKycToManual',
+                        payload: { kycId: kycRow.id },
+                        title: 'Pasar a revisión documental',
+                        sub: name,
+                        summary: [['Método actual', kycRow.provider ?? '—'], ['Estado', kycRow.status]],
+                        warning: 'El cliente va a poder subir DNI, selfie y video desde su panel. Un operador los revisa y decide.',
+                        confirmLabel: 'Pasar a manual',
+                        success: 'Identidad pasada a revisión manual.',
+                        field: { name: 'note', label: 'Motivo', required: true, minLength: 8, placeholder: 'Ej.: sin saldo en Didit' },
+                      }}
+                    />
+                  )
+                ) : (
+                  'Sin verificación iniciada'
+                ),
+              ],
+              ...accountRows.map((a): [string, React.ReactNode] => {
+                const num = a.cbu || a.cvu
+                const off = validateCbuOffline(num)
+                return [
+                  `Cuenta ${a.bankName || ''} ${num ? `····${num.slice(-4)}` : a.alias ? `(${a.alias})` : ''}`.trim(),
+                  a.isVerified ? (
+                    <Badge key={a.id} tone="success">Validada ({a.verificationMethod === 'manual_review' ? 'manual' : 'ArgenAPI'})</Badge>
+                  ) : (
+                    <span key={a.id} style={{ display: 'inline-flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Badge tone="warning">Sin validar</Badge>
+                      {num ? <Badge tone={off.ok ? 'success' : 'danger'}>{off.ok ? 'Dígitos verificadores OK' : 'CBU con error'}</Badge> : null}
+                      {num && !off.ok ? <span className="uc-note">{CBU_REASON_TEXT[off.reason]}</span> : null}
+                      {num && off.ok ? (
+                        <DeskActionButton
+                          spec={{
+                            kind: 'desk',
+                            label: 'Validar a mano',
+                            icon: 'check',
+                            action: 'verifyBankManual',
+                            payload: { bankAccountId: a.id },
+                            title: 'Validar cuenta bancaria a mano',
+                            sub: name,
+                            summary: [['Entidad', a.bankName || '—'], ['CBU/CVU', `···· ${num.slice(-4)}`], ['Titular', a.holderName || '—']],
+                            warning: 'Solo si el titular y el CUIL del comprobante bancario coinciden con el cliente. No se validan cuentas de terceros.',
+                            confirmLabel: 'Validar cuenta',
+                            success: 'Cuenta validada manualmente.',
+                            field: { name: 'note', label: 'Referencia del comprobante y qué controlaste', required: true, minLength: 8 },
+                            choice: { name: 'confirm', label: 'Confirmación', options: [{ value: 'ok', label: 'Controlé el comprobante: titular y CUIL coinciden' }] },
+                          }}
+                        />
+                      ) : null}
+                    </span>
+                  ),
+                ]
+              }),
+            ]}
+          />
+        </Pad>
+      ) : null}
 
       <SectionTitle title="Solicitudes" />
       <DataGrid

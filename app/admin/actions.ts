@@ -12,6 +12,8 @@ const ALLOWED = new Set<DeskMutateAction>([
   'rejectApplication',
   'requestInformation',
   'decideKyc',
+  'verifyBankManual',
+  'moveKycToManual',
   'markDisbursed',
   'failDisbursement',
   'retryDisbursement',
